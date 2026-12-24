@@ -1,6 +1,14 @@
 import type { Recorder } from '../flight/recorder'
-import type { Forecast } from '../flight/forecast'
+import type { Forecast, TargetReading } from '../flight/forecast'
+import { balloonHeight } from '../flight/models.ts'
 import { drawForecast } from './forecastLines.ts'
+import {
+  drawLeadPoints,
+  drawTargetLabels,
+  type LabelLayout,
+  projectLeads,
+  type LeadPoint,
+} from './targetLabels.ts'
 import { CameraRig, mounted, vec, type View } from './camera.ts'
 
 type Context = CanvasRenderingContext2D
@@ -42,7 +50,14 @@ function guide(c: Context, rig: CameraRig, rec: Recorder) {
   c.setLineDash([])
 }
 
-function path(c: Context, rig: CameraRig, rec: Recorder, view: View, paths: Forecast) {
+function path(
+  c: Context,
+  rig: CameraRig,
+  rec: Recorder,
+  view: View,
+  paths: Forecast,
+  layout: LabelLayout,
+) {
   const {
     frame,
     run: { config, frames },
@@ -94,6 +109,13 @@ function path(c: Context, rig: CameraRig, rec: Recorder, view: View, paths: Fore
         dy = nose.y - tail.y
       const length = Math.hypot(dx, dy)
       const radius = Math.max(3, ((length * config.rocket.diameter) / config.rocket.length) * 0.58)
+      // Keep distance text clear of the cutout around the visible rocket.
+      layout.occupied.push({
+        x: (tail.x + nose.x) / 2,
+        y: (tail.y + nose.y) / 2,
+        rx: Math.abs(dx) / 2 + radius,
+        ry: Math.abs(dy) / 2 + radius,
+      })
       c.beginPath()
       c.rect(0, 0, rig.width, rig.height)
       c.save()
@@ -103,7 +125,7 @@ function path(c: Context, rig: CameraRig, rec: Recorder, view: View, paths: Fore
       c.restore()
       c.clip('evenodd')
     }
-    drawForecast(c, rig, paths)
+    drawForecast(c, rig, paths, layout)
     c.restore()
   }
   // A short plume made of expanding, advected particles. Spawn times come
@@ -156,6 +178,9 @@ export function drawWorldOverlay(
   rec: Recorder,
   view: View,
   paths: Forecast,
+  readings: readonly TargetReading[],
+  leads: LeadPoint[],
+  layout: LabelLayout,
 ) {
   const { frame } = rec
   c.clearRect(0, 0, rig.width, rig.height)
@@ -175,6 +200,19 @@ export function drawWorldOverlay(
       ellipse(c, g.x, g.y, 13, 5, 0.55)
     }
   }
-  path(c, rig, rec, view, paths)
+  const diamonds = projectLeads(layout, leads, (p) => rig.project(p))
+  const anchors = readings.flatMap((reading) => {
+    const { x, y, visible } = rig.project(reading.position)
+    if (!visible || x < 0 || x > rig.width || y < 0 || y > rig.height) return []
+    // Project a camera-facing radius so the label clears the envelope even
+    // when looking down or rolling with the rocket.
+    const up = vec({ x: 0, y: balloonHeight / 2, z: 0 }).applyQuaternion(rig.camera.quaternion)
+    const radius = Math.max(4, y - rig.project(up.add(reading.position)).y)
+    layout.occupied.push({ x, y, rx: radius, ry: radius })
+    return [{ x, y, radius, reading }]
+  })
+  path(c, rig, rec, view, paths, layout)
+  drawTargetLabels(c, layout, anchors)
+  drawLeadPoints(c, layout, diamonds)
   c.restore()
 }

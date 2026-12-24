@@ -1,0 +1,66 @@
+.balloonPlacement,
+.positionInputs {
+  display: grid;
+  gap: 10px;
+}
+.balloonPlacement {
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--line);
+}
+.placementMode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  background: var(--soft);
+  border-radius: 9px;
+}
+.placementMode button {
+  padding: 6px 2px;
+  font-size: 13px;
+  color: var(--secondary);
+  border-radius: 6px;
+}
+.placementMode button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--panel);
+  box-shadow: 0 1px 4px #14273724;
+}
+.positionFields {
+  display: grid;
+  grid-template-columns: minmax(62px, 86px) minmax(166px, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.positionDial {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.positionDial svg {
+  width: 100%;
+  height: 100%;
+  text-anchor: middle;
+  dominant-baseline: central;
+  fill: var(--secondary);
+  font-size: 10px;
+  font-weight: 750;
+  pointer-events: none;
+}
+.positionDial:hover:enabled circle:first-child {
+  stroke: var(--orange);
+}
+.balloonPlacement .field {
+  gap: 5px;
+}
+.balloonTarget .numeric {
+  width: 106px;
+  padding-inline: 7px;
+  gap: 4px;
+}
+.balloonPlacement .note {
+  margin: -3px 0 0;
+  font-size: 12px;
+}

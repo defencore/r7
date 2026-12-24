@@ -3,13 +3,16 @@ import {
   ArrowUp,
   Camera,
   ChevronDown,
+  ChevronUp,
   Crosshair,
   Map as MapIcon,
   Lock,
   LockOpen,
   PartyPopper,
   Maximize,
+  Maximize2,
   Minimize,
+  Minimize2,
   Minus,
   Plus,
   Wind,
@@ -29,12 +32,13 @@ import {
 import { createScene } from '../scene/renderer'
 import { FieldMap } from './FieldMap'
 import { orientation } from '../scene/orientation'
-import { AttitudeCue, Instruments } from './Instruments'
+import { AngleReadouts, AttitudeCue, Instruments } from './Instruments'
 import { Manual } from './Manual'
 import { PredictionControls } from './PredictionControls'
 import { Parachute } from './Fields'
 import { ViewCompass } from './ViewCompass'
 import { LaunchControls, placeLaunchControls, type Aim, type LaunchLayout } from './LaunchControls'
+import './firstPerson.css'
 
 interface Props {
   aim: Aim
@@ -88,6 +92,7 @@ function FlightControls({ rec }: { rec: Recorder }) {
 
 export function Viewport({ aim, site, rec, reset, view, change, expanded, expand, update }: Props) {
   const surface = useRef<HTMLDivElement>(null)
+  const firstPerson = useRef<HTMLCanvasElement>(null)
   const latest = useRef(view)
   latest.current = view
   const drag = useRef<{ x: number; y: number; a: number; t: number; preview?: View } | null>(null)
@@ -105,6 +110,7 @@ export function Viewport({ aim, site, rec, reset, view, change, expanded, expand
     const node = surface.current!
     const engine = createScene(
       node,
+      firstPerson.current!,
       (value) => heading.current?.(value),
       (projection) => {
         setLaunchLayout(projection && placeLaunchControls(node.parentElement!, projection))
@@ -117,7 +123,8 @@ export function Viewport({ aim, site, rec, reset, view, change, expanded, expand
       const dt = Math.min((now - last) * 0.001, 0.25)
       last = now
       const advanced = rec.tick(dt)
-      const extended = latest.current.showPrediction && extendForecast(rec)
+      const extended =
+        (latest.current.showPrediction || rec.run.targets.length > 0) && extendForecast(rec)
       if (advanced || extended) update()
       // Use the latest pointer sample once per display frame. draw() skips
       // unchanged views, so a stationary camera doesn't redraw the scene.
@@ -133,6 +140,8 @@ export function Viewport({ aim, site, rec, reset, view, change, expanded, expand
   }, [rec, update])
   const onboard = mounted(view.camera)
   const locked = onboard && !view.freeLook
+  const fpvToggle = view.showFirstPerson ? 'Collapse first-person view' : 'Show first-person view'
+  const fpvSize = view.largeFirstPerson ? 'Reduce first-person view' : 'Enlarge first-person view'
   function zoom(factor: number) {
     change({ zoom: Math.max(onboard ? 0.75 : 0.05, Math.min(view.zoom * factor, onboard ? 2.4 : 6)) })
   }
@@ -264,6 +273,50 @@ export function Viewport({ aim, site, rec, reset, view, change, expanded, expand
       )}
       <AttitudeCue angles={angles} frame={frame} />
       {onboard && <Instruments frame={frame} azimuth={c.azimuth} angles={angles} free={view.freeLook} />}
+      <div
+        className="firstPerson"
+        hidden={noWebGL || (view.camera === 'Nose' && locked)}
+        data-open={view.showFirstPerson}
+        data-large={view.largeFirstPerson}
+      >
+        <canvas ref={firstPerson} />
+        <span className="fpvTitle">
+          <i />
+          FPV
+        </span>
+        {view.showFirstPerson && (
+          <>
+            <span className="fpvFlight">
+              ALT <b>{Math.round(frame.position.y)} m</b>
+              SPD <b>{Math.round(frame.speed)} m/s</b>
+            </span>
+            <span className="fpvAngles">
+              <AngleReadouts frame={frame} azimuth={c.azimuth} compact />
+            </span>
+          </>
+        )}
+        <button
+          className="fpvToggle"
+          type="button"
+          aria-expanded={view.showFirstPerson}
+          aria-label={fpvToggle}
+          title={fpvToggle}
+          onClick={() => change({ showFirstPerson: !view.showFirstPerson })}
+        >
+          {view.showFirstPerson ? <ChevronUp /> : <ChevronDown />}
+        </button>
+        {view.showFirstPerson && (
+          <button
+            className="fpvSize"
+            type="button"
+            aria-label={fpvSize}
+            title={fpvSize}
+            onClick={() => change({ largeFirstPerson: !view.largeFirstPerson })}
+          >
+            {view.largeFirstPerson ? <Minimize2 /> : <Maximize2 />}
+          </button>
+        )}
+      </div>
       {!onboard && <div className="orbitHint">Drag to orbit</div>}
       {noWebGL && (
         <div className="sceneNotice glass" role="alert">

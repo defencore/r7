@@ -27,6 +27,15 @@ export interface Orientation {
   upAngle: number
 }
 
+// Screen distance below the optical axis, before rotating by upAngle.
+// The zero mark coincides with the level plane in the perspective camera.
+export function pitchOffset(elevation: number, mark: number, height: number, fov: number) {
+  const angle = elevation - mark
+  if (Math.abs(angle) >= 90) return null
+  const focal = height / (2 * Math.tan(T.MathUtils.degToRad(fov / 2)))
+  return focal * Math.tan(T.MathUtils.degToRad(angle))
+}
+
 // Project gravity's opposite (world +Y) onto the rocket's transverse axes.
 // Looking from tail to nose, instrument angles increase clockwise. A vertical
 // rocket has no unique projected up, so show the pole instead of an arrow.

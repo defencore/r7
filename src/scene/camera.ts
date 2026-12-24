@@ -2,6 +2,7 @@ import * as T from 'three'
 import { rocketPose } from './orientation.ts'
 import type { Recorder } from '../flight/recorder'
 import type { Forecast } from '../flight/forecast'
+import type { LeadPoint } from './targetLabels'
 
 export type CameraMode = 'Follow' | 'Trajectory' | 'Close-up' | 'Chase' | 'Nose'
 export interface View {
@@ -13,9 +14,12 @@ export interface View {
   lookX: number
   lookY: number
   showMap: boolean
+  showFirstPerson: boolean
+  largeFirstPerson: boolean
   showTrail: boolean
   showPrediction: boolean
   showTargetPaths: boolean
+  showLeadPoints: boolean
   showGuide: boolean
   showWind: boolean
 }
@@ -29,10 +33,13 @@ export const defaultView: View = {
   lookX: 0,
   lookY: 0,
   showMap: true,
+  showFirstPerson: true,
+  largeFirstPerson: false,
   showGuide: true,
   showTrail: true,
   showPrediction: false,
   showTargetPaths: false,
+  showLeadPoints: true,
   showWind: true,
 }
 // Restore known settings only. A saved free-look offset must never rotate a
@@ -108,7 +115,15 @@ export class CameraRig {
       visible: Math.abs(ndc.z) < 1,
     }
   }
-  update(rec: Recorder, view: View, w: number, h: number, platform: number, paths?: Forecast) {
+  update(
+    rec: Recorder,
+    view: View,
+    w: number,
+    h: number,
+    platform: number,
+    paths?: Forecast,
+    leads: LeadPoint[] = [],
+  ) {
     this.width = w
     this.height = h
     const { run, frame } = rec
@@ -177,7 +192,8 @@ export class CameraRig {
     const focus = p.clone().addScaledVector(vec(frame.direction), length * 0.42)
     if (canopy > 0) focus.y = p.y + length / 2 + canopy * 0.62
     let span = padSpan
-    const predicted = paths && (paths.rocket.length > 1 || paths.balloons.length > 0)
+    const predicted =
+      leads.length > 0 || (paths && (paths.rocket.length > 1 || paths.balloons.length > 0))
     if (
       view.camera === 'Trajectory' &&
       (frames.length > 1 || config.control === 'waypoints' || predicted)
@@ -189,11 +205,15 @@ export class CameraRig {
       }
       if (config.control === 'waypoints')
         for (const wp of config.waypoints) bounds.expandByPoint(vec(wp))
-      if (predicted) {
+      if (paths) {
         const point = new T.Vector3()
         for (const v of paths.rocket) bounds.expandByPoint(point.copy(v))
         for (const balloon of paths.balloons)
           for (const v of balloon.points) bounds.expandByPoint(point.copy(v))
+      }
+      for (const point of leads) {
+        bounds.expandByPoint(vec(point.position))
+        bounds.expandByPoint(vec(point.reading.position))
       }
       bounds.expandByPoint(p).expandByPoint(vec(rec.latest.position))
       const size = bounds.getSize(new T.Vector3())

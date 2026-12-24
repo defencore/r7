@@ -17,7 +17,8 @@ import {
   X,
 } from 'lucide-react'
 import { Numeric, Parachute, Select, Slider, Thumbnail, Toggle } from './Fields'
-import { balloon, balloonHeight, compass, motorMatches, type Target } from '../flight/models'
+import { balloon, compass, maxBalloonSpeed, motorMatches, type Target } from '../flight/models'
+import { BalloonPlacement } from './BalloonPlacement'
 import { formatSite } from '../flight/site'
 import { PlaceName } from './PlaceName'
 import { motorProfile } from '../physics/motor'
@@ -429,14 +430,27 @@ function Guidance({ run, change }: { run: Recording; change: Update }) {
   )
 }
 
-function SkyTargets({ targets, change }: { targets: Target[]; change: (t: Target[]) => void }) {
+function SkyTargets({
+  targets,
+  change,
+  launchHeight,
+}: {
+  targets: Target[]
+  change: (t: Target[]) => void
+  launchHeight: number
+}) {
   return (
     <>
       {targets.map((a, i) => {
         const update = (patch: Partial<Target>) =>
           change(targets.map((t) => (t === a ? { ...a, ...patch } : t)))
         return (
-          <div key={a.id} className="subgroup">
+          <div
+            key={a.id}
+            className="subgroup balloonTarget"
+            role="group"
+            aria-label={'Balloon ' + (i + 1)}
+          >
             <div className="row">
               <h4>
                 <i style={{ background: a.color }} />
@@ -451,6 +465,7 @@ function SkyTargets({ targets, change }: { targets: Target[]; change: (t: Target
                 <Trash2 size={16} />
               </button>
             </div>
+            <BalloonPlacement target={a} launchHeight={launchHeight} update={update} />
             <Select
               label="Movement"
               value={a.motion}
@@ -461,40 +476,19 @@ function SkyTargets({ targets, change }: { targets: Target[]; change: (t: Target
               change={(motion) => update({ motion })}
             />
             <Numeric
-              label="Altitude"
-              unit="m"
-              min={balloonHeight / 2}
-              value={a.altitude}
-              change={(altitude) => update({ altitude })}
-            />
-            <Numeric
               label="Speed"
               unit="m/s"
-              max={80}
+              max={maxBalloonSpeed}
               value={a.speed}
               step={0.1}
               change={(speed) => update({ speed })}
             />
             <Numeric
-              label="Bearing"
+              label="Travel bearing"
               unit="°"
               max={360}
               value={a.bearing}
               change={(bearing) => update({ bearing })}
-            />
-            <Numeric
-              label="East"
-              unit="m"
-              min={-10000}
-              value={a.east}
-              change={(east) => update({ east })}
-            />
-            <Numeric
-              label="North"
-              unit="m"
-              min={-10000}
-              value={a.north}
-              change={(north) => update({ north })}
             />
           </div>
         )
@@ -508,8 +502,9 @@ function SkyTargets({ targets, change }: { targets: Target[]; change: (t: Target
         Add balloon
       </button>
       <p className="note">
-        Balloons are 20 m tall. Altitude refers to the center, and their motion follows the simulation
-        clock. Contact with the rocket pops a balloon and adds an event to the flight log.
+        Balloons are 20 m tall. Altitude refers to the center. Set speed from 0 to {maxBalloonSpeed} m/s.
+        Motion follows the simulation clock. Contact with the rocket pops a balloon and adds an event to
+        the flight log.
       </p>
     </>
   )
@@ -670,7 +665,11 @@ export function Setup({
         {section(
           'Sky targets',
           <Crosshair />,
-          <SkyTargets targets={targets} change={changeTargets} />,
+          <SkyTargets
+            targets={targets}
+            change={changeTargets}
+            launchHeight={rec.run.frames[0].position.y}
+          />,
           String(targets.length),
         )}
       </div>

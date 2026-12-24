@@ -4,7 +4,7 @@ import { defaultServo, moveFins } from '../physics/servo.ts'
 import { airframe } from '../physics/airframe.ts'
 import { angleSteps, nudgeAngle } from '../physics/angles.ts'
 import type { AngleTarget, Config, FinAxes, Frame, Input } from '../types.ts'
-import type { Target } from './models.ts'
+import { maxBalloonSpeed, type Target } from './models.ts'
 import { touchesBalloon, type Contact } from './contacts.ts'
 
 export const emptyInput = (): Input => ({
@@ -30,16 +30,23 @@ export function createRecording(
   config: Config,
   targets: Target[],
   physicsVersion: PhysicsVersion = CURRENT_PHYSICS,
+  id = 0,
 ): Recording {
   // Old recordings always moved the fins instantly, even when reopened
   // alongside a newer setup with a different servo selection.
   if (physicsVersion < 5) config = { ...config, servo: { ...defaultServo, model: 'instant' } }
+  // Apply the current limit to setups, keeping recorded paths intact during replay.
+  if (!id && targets.some((target) => target.speed > maxBalloonSpeed)) {
+    targets = targets.map((target) =>
+      target.speed > maxBalloonSpeed ? { ...target, speed: maxBalloonSpeed } : target,
+    )
+  }
   return {
     physicsVersion,
     config,
     targets,
     contacts: new Map(),
-    id: 0,
+    id,
     frames: [initialFrame(config, physicsVersion)],
     events: [],
     inputs: [],

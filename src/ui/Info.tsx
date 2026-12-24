@@ -39,16 +39,37 @@ export function Help({ close }: { close: () => void }) {
         <p>
           Chase looks forward from behind the nozzle. Nose looks straight ahead. Both cameras lock to the
           rocket and follow its pitch and roll. Select the padlock to look around, then lock again to
-          face forward. Use + and − to zoom while locked.
+          face forward. Use + and − to zoom while locked. The FPV window on the right keeps looking
+          straight ahead from the nose as you orbit. The gold line marks the horizon. When it leaves the
+          scale, a gold arrow points toward 0°. The lower strip shows heading, pitch and roll. Larger
+          windows also show altitude and speed. Use the diagonal arrows to change the window size. Click
+          the picture to collapse it or the FPV button to reopen it.
+        </p>
+        <p>
+          In Sky targets, set Radius along the ground and Azimuth clockwise from north, or switch to East
+          / North for coordinates in meters. Drag the small compass to change direction. Direct distance
+          measures from the launch position to the balloon center. Editing it adjusts the radius at the
+          current altitude. Travel bearing sets the direction of motion independently.
         </p>
         <p>
           A balloon pops when the rocket touches it. Rewind to see the balloon again, or select the pop
-          in Flight log to review that moment.
+          in Flight log to review that moment. The label above a balloon shows its current distance from
+          the rocket. Closest in predicts when they will be nearest on the forecast path. At speed
+          divides the current distance by rocket speed. A dash means the estimate is unavailable.
         </p>
         <p>
           Open Predicted paths beside the map button. The cyan rocket forecast follows the current
           command, automatic waypoints and recovery settings. Later steering or manual deployment can
-          change the route. Gold dashes show the next 15 seconds of balloon motion.
+          change the route. Gold dashes show the next 15 seconds of balloon motion. Circles mark
+          positions 1 second (red), 2 seconds (yellow) and 3 seconds (green) ahead of the current frame.
+          With both paths on, lines connect matching times. Each line shows the predicted distance in
+          meters, including the height difference. Brighter lines mean closer passes.
+        </p>
+        <p>
+          Lead points adds a diamond for each balloon in the scene and on the map. Match the balloon
+          number and color. A solid Lead diamond estimates where to fly using the forecast speed and
+          balloon motion. A dashed Near diamond shows where the balloon will be at closest approach when
+          there is no lead estimate. You still steer the rocket.
         </p>
         <p>
           The round instrument shows the rocket’s attitude as seen from its tail. Blue is sky and brown
@@ -183,6 +204,11 @@ export function Settings({
         change={(showGuide) => change({ showGuide })}
       />
       <Toggle label="Flight path" value={view.showTrail} change={(showTrail) => change({ showTrail })} />
+      <Toggle
+        label="First-person window"
+        value={view.showFirstPerson}
+        change={(showFirstPerson) => change({ showFirstPerson })}
+      />
       <PredictionSwitches view={view} change={change} />
       <Toggle
         label="Windsock on the field"

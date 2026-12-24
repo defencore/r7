@@ -1,10 +1,23 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { MapPin, Maximize2, Minimize2, Minus, Plus, Scan } from 'lucide-react'
-import { forecast, type Forecast } from '../flight/forecast'
-import { targetPosition } from '../flight/models'
+import { Vector4 } from 'three'
+import {
+  forecast,
+  targetReadings,
+  type Forecast,
+  type ForecastPoint,
+  type TargetReading,
+} from '../flight/forecast'
 import type { Recorder } from '../flight/recorder'
 import type { View } from '../scene/camera'
-import { ForecastLine, prediction, drift } from '../scene/forecastLines'
+import { ForecastLine, clipSegment, drawMarkers, prediction, drift } from '../scene/forecastLines'
+import {
+  drawLeadPoints,
+  drawTargetLabels,
+  LabelLayout,
+  leadPoints,
+  projectLeads,
+} from '../scene/targetLabels'
 import { atlas } from '../scene/world'
 import './fieldMap.css'
 
@@ -25,6 +38,8 @@ function draw(
   large: boolean,
   zoom: number,
   preview: Forecast,
+  readings: readonly TargetReading[],
+  showLeadPoints: boolean,
   fit: RefObject<Fit | null>,
 ) {
   const w = canvas.clientWidth
@@ -39,7 +54,7 @@ function draw(
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   c.lineJoin = c.lineCap = 'round'
   const {
-    run: { frames, config, targets },
+    run: { frames, config },
     frame,
     index,
   } = rec
@@ -63,10 +78,15 @@ function draw(
   include(position)
   include(rec.latest.position)
   for (const point of points) include(point)
-  const predicted = preview.rocket.length > 1 || preview.balloons.length > 0
+  const leads = showLeadPoints ? leadPoints(readings, frame.time) : []
+  const predicted = preview.rocket.length > 1 || preview.balloons.length > 0 || leads.length > 0
   if (predicted) {
     for (const p of preview.rocket) include(p)
     for (const balloon of preview.balloons) for (const p of balloon.points) include(p)
+    for (const lead of leads) {
+      include(lead.position)
+      include(lead.reading.position)
+    }
   }
   const base = Math.min(
     (w - 2 * margin) / Math.max(1, maxX - minX),
@@ -124,7 +144,7 @@ function draw(
     const mapY = y0 + (config.siteNorth ?? 0) * scale
     const left = Math.round(-mapX / tile),
       top = Math.round(-mapY / tile)
-    for (let i = left; i <= left + 14 && (i - 0.5) * tile + mapX < w; i++) {
+    for (let i = left; tile >= 1 && i <= left + 14 && (i - 0.5) * tile + mapX < w; i++) {
       for (let j = top; j <= top + 14 && (j - 0.5) * tile + mapY < h; j++) {
         c.save()
         c.translate(mapX + i * tile, mapY + j * tile)
@@ -162,30 +182,54 @@ function draw(
     line(future ? '#64748b' : launch, 2.2)
     c.setLineDash([])
   }
-  function projected(track: readonly Point[], color: string) {
-    if (track.length < 2) return
-    const trace = new ForecastLine(large ? 'large' : 'small')
+  const mode = large ? 'large' : 'small'
+  const start = new Vector4()
+  const end = new Vector4()
+  function projected(track: readonly ForecastPoint[], color: string) {
+    if (track.length < 2) return []
+    const trace = new ForecastLine(mode)
     let px = x(track[0]),
       py = y(track[0])
     for (let i = 1; i < track.length; i++) {
       const tx = x(track[i]),
         ty = y(track[i])
-      if (i < track.length - 1 && (tx - px) ** 2 + (ty - py) ** 2 < 0.5) continue
-      trace.segment(px, py, tx, ty)
+      const seconds = track[i].secondsAhead
+      if (seconds && tx >= 0 && tx <= w && ty >= 0 && ty <= h)
+        trace.markers.push({ x: tx, y: ty, seconds, position: track[i] })
+      if (!seconds && i < track.length - 1 && (tx - px) ** 2 + (ty - py) ** 2 < 0.5) continue
+      // A fast balloon can travel far beyond a zoomed map. Generate arrowheads
+      // only for the visible portion, regardless of the distance travelled.
+      if (color === drift && zoom !== 1) {
+        start.set((2 * px) / w - 1, 1 - (2 * py) / h, 0, 1)
+        end.set((2 * tx) / w - 1, 1 - (2 * ty) / h, 0, 1)
+        clipSegment(start, end, w, h, trace)
+      } else trace.segment(px, py, tx, ty)
       px = tx
       py = ty
     }
     trace.draw(c, color)
+    return trace.markers
   }
   path(index, frames.length - 1, true)
   path(0, index, false)
-  for (const balloon of preview.balloons) projected(balloon.points, drift)
-  projected(preview.rocket, prediction)
-  for (const target of targets) {
-    if ((rec.run.contacts.get(target.id)?.index ?? Infinity) <= index) continue
-    const p = targetPosition(target, frame.time)
-    dot(x(p), y(p), large ? 5 : 3, target.color)
-  }
+  const balloons = preview.balloons.map((balloon) => projected(balloon.points, drift))
+  const rocket = projected(preview.rocket, prediction)
+  const layout = new LabelLayout(w, h)
+  const diamonds = projectLeads(layout, leads, (p) => ({ x: x(p), y: y(p), visible: true }), !large)
+  const radius = large ? 16 : compact ? 9 : 12
+  layout.occupied.push({ x: x(position), y: y(position), rx: radius, ry: radius })
+  const anchors = readings.flatMap((reading) => {
+    const px = x(reading.position)
+    const py = y(reading.position)
+    const r = large ? 5 : 3
+    if (px < -r || px > w + r || py < -r || py > h + r) return []
+    layout.occupied.push({ x: px, y: py, rx: r, ry: r })
+    return [{ x: px, y: py, radius: r, reading }]
+  })
+  drawMarkers(c, mode, layout, rocket, balloons)
+  for (const a of anchors) dot(a.x, a.y, a.radius, a.reading.target.color)
+  if (large) drawTargetLabels(c, layout, anchors)
+  drawLeadPoints(c, layout, diamonds)
   dot(x0, y0, large ? 6 : 4.5, launch)
   if (large && Math.hypot(x(position) - x0, y(position) - y0) > 35) {
     c.font = '700 11px "DM Sans Variable",sans-serif'
@@ -226,7 +270,6 @@ function draw(
   c.save()
   c.translate(x(position), y(position))
   c.rotate(bearing)
-  const radius = large ? 16 : compact ? 9 : 12
   c.scale(radius, radius)
   c.beginPath()
   c.moveTo(0, -1)
@@ -265,8 +308,11 @@ export function FieldMap({ rec, view, pick }: { rec: Recorder; view: View; pick?
   const fit = useRef<Fit | null>(null)
   const { run, frame } = rec
   const preview = forecast(rec, view)
-  const redraw = useEffectEvent(() => draw(ref.current!, rec, large, zoom, preview, fit))
-  const firstBalloon = run.targets.find((t) => (run.contacts.get(t.id)?.index ?? Infinity) > rec.index)
+  const readings = targetReadings(rec)
+  const redraw = useEffectEvent(() =>
+    draw(ref.current!, rec, large, zoom, preview, readings, view.showLeadPoints, fit),
+  )
+  const firstBalloon = readings[0]?.target
   useLayoutEffect(() => {
     const observer = new ResizeObserver(redraw)
     observer.observe(ref.current!)
@@ -274,7 +320,7 @@ export function FieldMap({ rec, view, pick }: { rec: Recorder; view: View; pick?
   }, [])
   useLayoutEffect(() => {
     redraw()
-  }, [rec, run, frame, large, zoom, preview])
+  }, [rec, run, frame, large, zoom, preview, readings, view.showLeadPoints])
   const toggle = () => {
     setLarge(!large)
     setZoom(1)

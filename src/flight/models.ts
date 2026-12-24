@@ -83,6 +83,7 @@ export function defaults(): Config {
 }
 
 export const balloonHeight = 20
+export const maxBalloonSpeed = 5000
 export type Target = {
   id: string
   color: string

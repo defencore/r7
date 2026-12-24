@@ -15,7 +15,7 @@ export function placeLaunchControls(viewport: HTMLElement, projection: LaunchPro
   const bounds = viewport.getBoundingClientRect()
   const card = width < 600 ? 104 : 124
   const blocked = Array.from(
-    viewport.querySelectorAll('.attitudeCue,.zoomTools,.fieldMap,.wind,.manualPanel'),
+    viewport.querySelectorAll('.attitudeCue,.zoomTools,.fieldMap,.wind,.manualPanel,.firstPerson'),
     (el) => {
       const rect = el.getBoundingClientRect()
       return { x: rect.left - bounds.left, y: rect.top - bounds.top, w: rect.width, h: rect.height }

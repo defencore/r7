@@ -33,8 +33,29 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.predictionMenu .switchRow + .switchRow {
+.predictionMenu .switchRow + .switchRow,
+.predictionTimes {
   border-top: 1px solid #ffffff29;
+}
+.predictionTimes {
+  display: flex;
+  justify-content: space-around;
+  padding: 5px 0 4px;
+  color: #e3efff;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.predictionTimes span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.predictionTimes i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #ffffff42;
 }
 .predictionMenu .switchRow span::before {
   content: '';
@@ -45,8 +66,16 @@
   height: 3px;
   background: repeating-linear-gradient(90deg, #53e8ff 0 10px, transparent 10px 14px);
 }
-.predictionMenu .switchRow + .switchRow span::before {
+.predictionMenu .switchRow .showTargetPaths::before {
   background: repeating-linear-gradient(90deg, #ffd264 0 4px, transparent 4px 7px);
+}
+.predictionMenu .switchRow .showLeadPoints::before {
+  width: 10px;
+  height: 10px;
+  margin: 0 14px 2px 7px;
+  transform: rotate(45deg);
+  border: 2px solid #ff9569;
+  background: transparent;
 }
 .predictionMenu small {
   font-size: 11px;
@@ -59,7 +88,7 @@
   outline: 2px solid white;
   outline-offset: 2px;
 }
-/* Leave space above an expanded map for the two switches. */
+/* Leave space above an expanded map for the switches and time key. */
 .viewport:has(.mapOpen) .predictionMenu {
   bottom: calc(100cqh - 200px);
 }

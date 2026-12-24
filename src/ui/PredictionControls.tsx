@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Route } from 'lucide-react'
 import type { View } from '../scene/camera'
+import { timeColors } from '../scene/forecastLines'
 import './predictionControls.css'
 
 type Props = { view: View; change: (patch: Partial<View>) => void }
@@ -8,12 +9,13 @@ type Props = { view: View; change: (patch: Partial<View>) => void }
 const layers = [
   ['showPrediction', 'Rocket forecast'],
   ['showTargetPaths', 'Balloon paths'],
+  ['showLeadPoints', 'Lead points'],
 ] as const
 
 export function PredictionSwitches({ view, change }: Props) {
   return layers.map(([key, label]) => (
     <label className="switchRow" key={key}>
-      <span>
+      <span className={key}>
         {label}
         {key === 'showTargetPaths' && <small> · 15 s</small>}
       </span>
@@ -63,7 +65,7 @@ export function PredictionControls({ view, change }: Props) {
         title="Predicted paths"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        data-active={view.showPrediction || view.showTargetPaths}
+        data-active={layers.some(([key]) => view[key])}
         onClick={() => setOpen(!open)}
       >
         <Route />
@@ -71,6 +73,17 @@ export function PredictionControls({ view, change }: Props) {
       {open && (
         <span className="predictionMenu" id={id} role="group" aria-label="Predicted paths">
           <PredictionSwitches view={view} change={change} />
+          <span
+            className="predictionTimes"
+            role="img"
+            aria-label="Red 1 second ahead, yellow 2 seconds ahead, green 3 seconds ahead"
+          >
+            {timeColors.map((color, i) => (
+              <span key={color}>
+                <i style={{ background: color }} />+{i + 1} s
+              </span>
+            ))}
+          </span>
         </span>
       )}
     </span>

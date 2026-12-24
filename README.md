@@ -33,9 +33,19 @@ Use Node 24 and npm. Run `npm ci`, then `npm run dev -- --host 127.0.0.1 --port 
 | C | Cycle through cameras |
 | R | Reset the current flight and retain setup |
 
+The **FPV** window shows a live view from the nose, including lead diamonds. Its center dot follows the rocket’s direction while you orbit or zoom the main camera. The pitch scale rotates with the horizon. The gold line marks 0° and a gold arrow points toward the horizon when it leaves the scale. At exactly vertical pitch the horizon has no unique direction. The readouts show heading (HDG), pitch (PIT) and roll (ROL), plus altitude (ALT) and speed (SPD) when space allows. Use the diagonal arrows to switch between two window sizes. Click the picture to collapse it and the FPV button to reopen it at the same size. The locked Nose camera hides the duplicate view.
+
 The attitude indicator uses the recorded rocket attitude in every view. It projects world up and down onto the plane perpendicular to the airframe, as seen from the tail. Zero roll starts with UP at the top. A nearly vertical rocket shows a single direction. Orbiting the camera leaves the reading unchanged. A fresh launch centers the onboard cameras and corrects an inverted or end-on external view. Replay keeps the chosen camera angle. Reloading relocks the onboard view. Each flight sample stores a reference axis carried forward with the rocket to prevent unintended camera roll. Older recordings retain their original steering calculations. New runs limit changes in nose direction to 180° per simulated second, including during parachute opening.
 
 Use the sun or moon in the header or **Settings → Dark theme** to change the interface. The theme, settings, imported models, and recordings use browser storage on the current origin. The latest recording and up to five earlier flights are stored as input changes, then replayed with the fixed-step integrator when restoring. Reloading pauses at the last saved sample. New flight keeps your setup and archives the recording. Clearing site data removes local history.
+
+### Placing balloons
+
+Open **Sky targets** before launch. Each balloon has its own starting position. In **Radius & angle**, enter horizontal distance from launch and azimuth clockwise from north. Click or drag the compass to change the angle. **East / North** shows the same point in meters. Negative values mean west or south.
+
+**Altitude** is the height of the balloon center above the field. **Direct distance** includes the difference between that altitude and the rocket’s initial height. Editing it changes the horizontal radius while preserving altitude and direction. A distance smaller than the height difference places the balloon directly above or below the launch point. Each horizontal coordinate stays within ±10,000 m.
+
+**Travel bearing** sets the balloon’s direction of motion independently of its position. New setups accept speeds from 0 to 5,000 m/s. Previously recorded flights retain their original speeds.
 
 ### Manual steering
 
@@ -47,10 +57,17 @@ Select **Guidance → Manual** and use the selector on the fin panel to switch m
 
 ### Predicted paths
 
-Open **Predicted paths** above the map button or use **Settings**. The two layers work independently in the scene and on the map. Both start off and the browser remembers your choices. Select the **Trajectory** camera for an overview.
+Open **Predicted paths** above the map button or use **Settings**. The three layers work independently in the scene and on the map. Lead points start on and the two path layers start off. The browser remembers your choices. Select the **Trajectory** camera for an overview.
 
 - **Rocket forecast** draws a cyan dashed line from the current flight sample. It follows the current stick command or held attitude, automatic waypoints, wind, servo response and recovery settings. Changing a command updates the forecast even while paused. Long forecasts extend over several frames until touchdown or the ten-minute simulation limit.
 - **Balloon paths** draws gold dashes and arrows along the next 15 seconds of each moving balloon’s path. The preview follows simulated drift as well as steady motion. A popped balloon’s path returns when you rewind before contact.
+- **Lead points** shows a diamond for each balloon, matched by color and number. A solid **Lead** diamond estimates where that balloon will be when the rocket could cover the straight-line distance at its forecast speeds. The estimate stops at the first parachute opening or the end of the forecast. If the distance cannot be covered, a dashed **Near** diamond marks the balloon’s position at closest approach on the current path. The diamonds are visual guides only. Steering, turning losses and changes in speed can shift the estimate.
+
+On both paths, circles mark positions 1 second (red), 2 seconds (yellow) and 3 seconds (green) ahead of the current frame. The markers move with the replay cursor and stop at the end of each forecast.
+
+With both layers on, each rocket circle connects to the same second on each moving balloon’s path. The line shows the predicted 3D separation in meters. Smaller gaps produce brighter lines. Zooming and rotating the camera leave the values unchanged.
+
+The scene and expanded map show the current distance to each visible balloon, even with paths hidden. **Closest in** estimates the time until the smallest gap on the available forecast, accounting for balloon motion. **At speed** divides the current distance by the rocket’s current speed, assuming straight travel at that speed to the balloon’s present position. A dash means that estimate is unavailable. Neither estimate guarantees contact.
 
 The orange trail shows the flight so far. During replay the white dashed line shows what was recorded later. The cyan forecast uses the command at the cursor and ignores future pilot actions. Forecasts leave the log, flight events and contacts unchanged.
 

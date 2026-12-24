@@ -1,0 +1,280 @@
+.viewport {
+  --fpv-width: min(420px, 35cqw, 55cqh);
+}
+.viewport:has(.firstPerson[data-large='true']) {
+  --fpv-width: min(560px, 44cqw, 70cqh);
+}
+.firstPerson {
+  container: fpv / inline-size;
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 22px;
+  top: 71px;
+  width: var(--fpv-width);
+  aspect-ratio: 16 / 10;
+  border: 2px solid var(--panel);
+  border-radius: 12px;
+  overflow: hidden;
+  color: white;
+  background: #10233b;
+  box-shadow:
+    0 3px 15px #182c4c40,
+    0 0 0 1px #203a531c;
+}
+.firstPerson canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.firstPerson[data-open='true']::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  width: 30px;
+  height: 10px;
+  background:
+    linear-gradient(white, white) left center / 9px 2px no-repeat,
+    linear-gradient(white, white) right center / 9px 2px no-repeat,
+    radial-gradient(circle, white 2px, transparent 2.6px);
+  filter: drop-shadow(0 1px 1px #061932);
+}
+.fpvTitle,
+.fpvToggle svg,
+.fpvSize {
+  position: absolute;
+  top: 7px;
+  background: #0a1b31d9;
+  border-radius: 5px;
+}
+.fpvAngles,
+.fpvFlight {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 3px;
+  position: absolute;
+  background: #0a1b31d9;
+  color: #bad3ed;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fpvAngles {
+  inset: auto 0 0;
+  height: 23px;
+}
+.fpvFlight {
+  top: 7px;
+  left: 62px;
+  right: 65px;
+  height: 21px;
+  border-radius: 5px;
+}
+.fpvAngles b,
+.fpvFlight b {
+  margin-left: 2px;
+  color: white;
+  font-size: 12px;
+}
+.fpvAngles span:nth-child(2) b {
+  color: #ffdb76;
+}
+@container fpv (width > 365px) {
+  .fpvAngles,
+  .fpvFlight {
+    font-size: 11px;
+  }
+  .fpvAngles b,
+  .fpvFlight b {
+    font-size: 14px;
+  }
+}
+@container fpv (width < 300px) {
+  .fpvFlight {
+    display: none;
+  }
+}
+@container fpv (width < 215px) {
+  .fpvAngles {
+    height: 17px;
+    font-size: 8px;
+  }
+  .fpvAngles b {
+    margin-left: 0;
+    font-size: 10px;
+  }
+}
+@container fpv (width < 158px) {
+  .fpvAngles span:first-child {
+    display: none;
+  }
+}
+@container fpv (width < 107px) {
+  .fpvAngles span:last-child {
+    display: none;
+  }
+}
+.firstPerson .fpvTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  left: 7px;
+  height: 21px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+}
+.fpvTitle i {
+  width: 6px;
+  height: 6px;
+  background: #ff8950;
+  border-radius: 50%;
+}
+.fpvToggle {
+  position: absolute;
+  inset: 0;
+}
+.fpvToggle:focus-visible {
+  outline-offset: -3px;
+}
+.fpvToggle svg,
+.fpvSize {
+  right: 7px;
+  width: 24px;
+  height: 21px;
+  padding: 2px;
+}
+.fpvSize {
+  right: 35px;
+  cursor: zoom-in;
+}
+.fpvSize svg {
+  width: 80%;
+  height: 80%;
+}
+.firstPerson[data-large='true'] .fpvSize {
+  cursor: zoom-out;
+}
+.fpvSize:hover,
+.fpvToggle svg:hover {
+  background: #173c61;
+}
+.firstPerson[data-open='false'] {
+  aspect-ratio: auto;
+  width: 76px;
+  height: 29px;
+  border: 1px solid #ffffff70;
+  border-radius: 7px;
+}
+.firstPerson[data-open='false'] :is(span, svg) {
+  top: 3px;
+  background: transparent;
+}
+.firstPerson[data-open='false'] canvas,
+.firstPerson[hidden] {
+  display: none;
+}
+.firstPerson[data-open='false']:not([hidden]) ~ .orbitHint {
+  right: 110px;
+}
+.firstPerson[data-open='true']:not([hidden]) ~ .orbitHint {
+  top: calc(79px + var(--fpv-width) * 0.625);
+}
+.viewport:has(.instruments) .firstPerson[data-open='true'] {
+  top: 112px;
+}
+@container flight (max-height: 930px) {
+  .viewport:has(.mapOpen) .firstPerson {
+    display: none;
+  }
+}
+@container flight (max-height: 770px) {
+  .viewport:has(.predictionMenu) .firstPerson {
+    display: none;
+  }
+}
+/* Keep the resize button stationary while leaving room for the zoom tools. */
+@container flight (max-height: 650px) and (min-width: 621px) {
+  .viewport:has(.instruments) .firstPerson[data-open='true'] {
+    right: 74px;
+    max-width: calc(50cqw - 86px);
+  }
+}
+@container flight (max-height: 565px) and (min-width: 621px) {
+  .firstPerson[data-open='true'] {
+    right: 74px;
+    max-width: calc(50cqw - 86px);
+  }
+}
+@container flight (max-width: 700px) or (max-height: 650px) {
+  .firstPerson[data-open='true'] ~ .orbitHint {
+    display: none;
+  }
+}
+@container flight (max-width: 700px) or (max-height: 490px) {
+  .firstPerson {
+    width: min(228px, 38cqw, 47cqh);
+    border-radius: 8px;
+  }
+  .firstPerson[data-large='true'] {
+    width: min(310px, 44cqw, 60cqh);
+  }
+  .firstPerson .fpvTitle {
+    left: 3px;
+    top: 3px;
+    height: 16px;
+    font-size: 9px;
+    padding: 0 4px;
+    gap: 4px;
+  }
+  .fpvToggle svg,
+  .fpvSize {
+    top: 3px;
+    right: 3px;
+    width: 20px;
+    height: 18px;
+  }
+  .fpvSize {
+    right: 26px;
+  }
+  .firstPerson[data-open='false'] {
+    height: 24px;
+    width: 61px;
+  }
+}
+@container flight (max-width: 620px) {
+  .firstPerson {
+    right: 12px;
+    top: 56px;
+  }
+  .viewport:has(.instruments) .firstPerson[data-open='true'] {
+    top: 93px;
+  }
+}
+/* On landscape phones the map occupies most of the right edge. */
+@container flight (min-width: 621px) and (max-height: 340px) {
+  .viewport:has(.fieldMap) .firstPerson[data-open='true'] {
+    top: 54px;
+    right: 208px;
+    width: min(165px, 74cqh, 20cqw);
+    max-width: calc(50cqw - 216px);
+  }
+  .viewport:has(.fieldMap) .firstPerson[data-open='true'][data-large='true'] {
+    width: min(215px, 92cqh, 25cqw);
+  }
+}
+@container flight (max-width: 525px) and (max-height: 472px) {
+  .viewport:has(.manualPanel) .firstPerson[data-open='true'] {
+    right: min(123px, 50% - 65px);
+    top: 57px;
+    width: min(31cqw, 126px);
+  }
+  .viewport:has(.manualPanel) .firstPerson[data-open='true'][data-large='true'] {
+    width: min(40cqw, 170px);
+  }
+}

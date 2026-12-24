@@ -79,8 +79,7 @@ function rebuild(data: StoredRun, library: Library): Recording | undefined {
     siteAltitude: data.config.siteAltitude ?? 0,
     servo: data.config.servo ?? { ...defaultServo },
   }
-  const run = createRecording(config, data.targets, physicsVersion)
-  run.id = data.id
+  const run = createRecording(config, data.targets, physicsVersion, data.id)
   run.frames[0].power = data.initialPower ?? 1
   if (data.initialAim) run.frames[0].aim = data.initialAim
   if (physicsVersion >= 5 && data.initialFins) {

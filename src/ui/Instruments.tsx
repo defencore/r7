@@ -108,6 +108,40 @@ export function AttitudeCue({ angles, frame }: { angles: Orientation; frame: Fra
   )
 }
 
+export function AngleReadouts({
+  frame,
+  azimuth,
+  compact = false,
+}: {
+  frame: Frame
+  azimuth: number
+  compact?: boolean
+}) {
+  const { direction: d, bank } = frame
+  const pitch = Math.round((Math.atan2(d.y, Math.hypot(d.x, d.z)) * 180) / Math.PI)
+  const heading =
+    Math.round(
+      Math.hypot(d.x, d.z) > 0.001 ? ((Math.atan2(d.x, -d.z) * 180) / Math.PI + 360) % 360 : azimuth,
+    ) % 360
+  const roll = Math.round((((bank % 360) + 540) % 360) - 180)
+  return (
+    <>
+      <span>
+        HDG{' '}
+        <b>
+          {String(heading).padStart(3, '0')}°{!compact && ' ' + compass(heading)}
+        </b>
+      </span>
+      <span>
+        PIT <b>{pitch}°</b>
+      </span>
+      <span>
+        ROL <b>{roll}°</b>
+      </span>
+    </>
+  )
+}
+
 export function Instruments({
   frame,
   azimuth,
@@ -119,13 +153,6 @@ export function Instruments({
   angles: Orientation
   free: boolean
 }) {
-  const { direction: d, bank } = frame
-  const pitch = Math.round((Math.atan2(d.y, Math.hypot(d.x, d.z)) * 180) / Math.PI)
-  const heading =
-    Math.round(
-      Math.hypot(d.x, d.z) > 0.001 ? ((Math.atan2(d.x, -d.z) * 180) / Math.PI + 360) % 360 : azimuth,
-    ) % 360
-  const roll = Math.round((((bank % 360) + 540) % 360) - 180)
   const { elevation, upAngle } = angles
   const interval = 10
   const base = Math.round(elevation / interval) * interval
@@ -137,20 +164,7 @@ export function Instruments({
             Drag to look around · <b>Lock to align</b>
           </span>
         ) : (
-          <>
-            <span>
-              HDG{' '}
-              <b>
-                {String(heading).padStart(3, '0')}° {compass(heading)}
-              </b>
-            </span>
-            <span>
-              PIT <b>{pitch}°</b>
-            </span>
-            <span>
-              ROL <b>{roll}°</b>
-            </span>
-          </>
+          <AngleReadouts frame={frame} azimuth={azimuth} />
         )}
       </div>
       <svg

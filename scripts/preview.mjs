@@ -131,6 +131,19 @@ try {
   console.log('Simulator ready', tmpdir())
   await checkCompassLayout()
   assert.equal(await bearing(), '018°')
+  const fpv = page.locator('.firstPerson canvas')
+  const fpvWidth = async () => (await fpv.boundingBox()).width
+  const initialFpvWidth = await fpvWidth()
+  await btn('Enlarge first-person view').click()
+  assert.ok((await fpvWidth()) > initialFpvWidth)
+  await btn('Reduce first-person view').click()
+  assert.equal(await fpvWidth(), initialFpvWidth)
+  await btn('Collapse first-person view').click()
+  await fpv.waitFor({ state: 'hidden' })
+  await btn('Show first-person view').click()
+  await fpv.waitFor()
+  assert.equal(await fpvWidth(), initialFpvWidth)
+  assert.equal(await label('Camera').inputValue(), 'Follow')
   const launchPoint = page.getByRole('button', { name: /^Launch point / })
   assert.match(await launchPoint.innerText(), /12\.043180° S · 77\.028240° W/)
   await launchPoint.click()
@@ -646,14 +659,19 @@ try {
       let cyan = 0,
         gold = 0,
         x = 0
+      const marks = [0, 0, 0]
       for (let i = 0; i < pixels.length; i += 4) {
         if (pixels[i] === 83 && pixels[i + 1] === 232 && pixels[i + 2] === 255) {
           cyan++
           x += (i / 4) % canvas.width
         }
         if (pixels[i] === 255 && pixels[i + 1] === 210 && pixels[i + 2] === 100) gold++
+        const rgb = (pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]
+        if (rgb === 0xff5353) marks[0]++
+        if (rgb === 0xffd43b) marks[1]++
+        if (rgb === 0x42e58e) marks[2]++
       }
-      return { cyan, gold, x }
+      return { cyan, gold, x, marks }
     })
   const overlay = '.surface canvas:last-child'
   await select('Camera', 'Trajectory')
@@ -664,6 +682,7 @@ try {
   await page.waitForTimeout(390)
   const singleLayer = await seenPaths(overlay)
   assert.ok(singleLayer.cyan > 10 && !singleLayer.gold)
+  assert.ok(singleLayer.marks.every(Boolean), JSON.stringify(singleLayer))
   await balloonPath.click()
   await page.waitForTimeout(230)
   await shot('paths-menu')
@@ -681,6 +700,7 @@ try {
   await shot('paths-map')
   const projected = await seenPaths('.fieldMap canvas')
   assert.ok(projected.cyan && projected.gold, JSON.stringify(projected))
+  assert.ok(projected.marks.every(Boolean), JSON.stringify(projected))
   await btn('Collapse field map').click()
   await page.reload()
   await check('Paused')
@@ -691,6 +711,7 @@ try {
   await page.waitForTimeout(220)
   const onlyBalloons = await seenPaths(overlay)
   assert.ok(!onlyBalloons.cyan && onlyBalloons.gold)
+  assert.ok(onlyBalloons.marks.every(Boolean), JSON.stringify(onlyBalloons))
   await page.setViewportSize({ width: 375, height: 667 })
   await pathsButton.click()
   await shot('paths-phone')
@@ -699,7 +720,7 @@ try {
   await page.setViewportSize({ width: 1360, height: 850 })
   await select('Camera', 'Follow')
   await page.waitForTimeout(180)
-  assert.deepEqual(await seenPaths(overlay), { cyan: 0, gold: 0, x: 0 })
+  assert.deepEqual(await seenPaths(overlay), { cyan: 0, gold: 0, x: 0, marks: [0, 0, 0] })
   console.log('Forecast layers, steering redraw, map, reload and compact toggles OK')
   await btn('Flight log').click()
   await btn('Flight data').click()
@@ -871,6 +892,26 @@ try {
   await press('Enter')
   await select('Camera', 'Close-up')
   await page.getByRole('button', { name: /Sky targets/ }).click()
+  assert.equal(await label('Speed').getAttribute('max'), '5000')
+  await setNumber('Speed', 4999.9)
+  assert.equal(await label('Speed').inputValue(), '4999.9')
+  await setNumber('Speed', 5000.1)
+  assert.equal(await label('Speed').inputValue(), '5000.0')
+  await setNumber('Speed', 3)
+  await setNumber('Altitude', 450)
+  await setNumber('Target azimuth', 90)
+  await setNumber('Direct distance', 500)
+  assert.equal(await label('Radius').inputValue(), '400.0')
+  await btn('East / North').click()
+  assert.equal(await label('East').inputValue(), '400.0')
+  assert.equal(await label('North').inputValue(), '0.0')
+  await setNumber('East', -300)
+  await setNumber('North', 400)
+  await btn('Radius & angle').click()
+  assert.equal(await label('Radius').inputValue(), '500.0')
+  assert.equal(await label('Target azimuth').inputValue(), '323.1')
+  assert.equal(await label('Travel bearing').inputValue(), '270')
+  await btn('East / North').click()
   for (const [field, value] of [
     ['Altitude', '184'],
     ['East', '70'],
@@ -903,6 +944,7 @@ try {
   await btn('Restore defaults').click()
   await label('Launch angle').fill('90')
   await press('Enter')
+  await btn('East / North').click()
   for (const [field, value] of [
     ['Altitude', '25'],
     ['Speed', '0'],

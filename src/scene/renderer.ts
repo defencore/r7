@@ -7,8 +7,9 @@ import {
   disposeObject,
   setDeflections,
 } from '../vehicle'
-import { rocketPose } from './orientation'
-import { CameraRig, mounted, type View } from './camera'
+import { orientation, rocketPose } from './orientation'
+import { drawFirstPersonScale } from './firstPerson'
+import { CameraRig, defaultView, mounted, type View } from './camera'
 import { viewHeading } from './viewHeading'
 import { projectLauncher, type LaunchProjection } from './launchProjection'
 import { drawWorldOverlay } from './sky'
@@ -16,7 +17,8 @@ import { createBalloons } from './balloons'
 import { createWorld } from './world'
 import { createWindsock } from './windsock'
 import type { Recorder } from '../flight/recorder'
-import { forecast, type Forecast } from '../flight/forecast'
+import { forecast, targetReadings, type Forecast, type TargetReading } from '../flight/forecast'
+import { drawLeadPoints, LabelLayout, leadPoints, projectLeads } from './targetLabels'
 import type { Config } from '../types'
 
 function setup(config: Config) {
@@ -39,6 +41,7 @@ function setup(config: Config) {
 
 export function createScene(
   node: HTMLDivElement,
+  firstPerson: HTMLCanvasElement,
   reportHeading: (heading: number) => void,
   reportLaunch: (projection: LaunchProjection | null) => void,
 ) {
@@ -47,6 +50,9 @@ export function createScene(
   const canvas = document.createElement('canvas')
   const scene = new T.Scene()
   const rig = new CameraRig()
+  const nose = new CameraRig()
+  const noseView: View = { ...defaultView, camera: 'Nose' }
+  const inset = firstPerson.getContext('2d')!
   let renderer: T.WebGLRenderer | undefined
   try {
     const context = canvas.getContext('webgl2', {
@@ -74,10 +80,13 @@ export function createScene(
   let recording: Recorder['run'] | undefined
   let width = 0,
     height = 0,
+    insetWidth = 0,
+    insetHeight = 0,
     renderHeight = 0,
     lastTime = -1,
     lastCommand = '',
     lastForecast: Forecast | undefined,
+    lastReadings: readonly TargetReading[] | undefined,
     lastView: View | undefined
   function draw(rec: Recorder, view: View, orbiting: boolean) {
     const w = node.clientWidth,
@@ -86,6 +95,9 @@ export function createScene(
     // Render the extra strip behind the HUD without moving the center of
     // the usable view or the 2D overlays projected into it.
     const fullHeight = canvas.clientHeight
+    const iw = firstPerson.clientWidth
+    const ih = firstPerson.clientHeight
+    const insetResized = iw !== insetWidth || ih !== insetHeight
     const resized = w !== width || h !== height || fullHeight !== renderHeight
     if (resized) {
       const dpr = Math.min(2, Math.max(1, window.devicePixelRatio))
@@ -130,24 +142,37 @@ export function createScene(
     }
     const cmd = rec.controls
     const paths = forecast(rec, view)
+    const readings = targetReadings(rec)
     const signature = [cmd.pitch, cmd.yaw, cmd.roll].join()
     if (
       recording === run &&
       !changed &&
       !targetsChanged &&
       !resized &&
+      !insetResized &&
       lastView === view &&
       lastForecast === paths &&
+      lastReadings === readings &&
       lastTime === frame.time &&
       lastCommand === signature
     )
       return
+    const refreshInset =
+      insetResized ||
+      resized ||
+      lastReadings !== readings ||
+      lastView?.showLeadPoints !== view.showLeadPoints ||
+      lastView?.showWind !== view.showWind
+    insetWidth = iw
+    insetHeight = ih
     recording = run
     lastForecast = paths
+    lastReadings = readings
     lastCommand = signature
     lastTime = frame.time
     lastView = view
-    rig.update(rec, view, w, h, platform, paths)
+    const leads = view.showLeadPoints ? leadPoints(readings, frame.time) : []
+    rig.update(rec, view, w, h, platform, paths, leads)
     reportHeading(viewHeading(rig.camera))
     if (targetsChanged || !balloons) {
       targets = run.targets
@@ -159,10 +184,48 @@ export function createScene(
       scene.add(balloons.group)
     }
     balloons.update(frame.time, run.contacts)
-    world.update(rig.camera, platform, rig.span, config.siteEast, config.siteNorth, config.ground)
-    drawWorldOverlay(ctx, rig, rec, view, paths)
     model.windsock.visible = config.ground && view.showWind && config.launcher !== 'air'
     const { craft, body, flame, main, drogue, launch } = model
+    if (iw && ih && refreshInset) {
+      // Use the same WebGL context and a small viewport. Copy the nose view
+      // before the main camera clears the buffer, then reuse it during orbits.
+      nose.update(rec, noseView, iw, ih, platform)
+      world.update(nose.camera, platform, nose.span, config.siteEast, config.siteNorth, config.ground)
+      craft.visible = launch.group.visible = false
+      webgl.setViewport(0, 0, iw, ih)
+      webgl.setScissor(0, 0, iw, ih)
+      webgl.setScissorTest(true)
+      webgl.render(scene, nose.camera)
+      webgl.setScissorTest(false)
+      webgl.setViewport(0, 0, w, fullHeight)
+      const dpr = webgl.getPixelRatio()
+      const pw = Math.round(iw * dpr)
+      const ph = Math.round(ih * dpr)
+      if (firstPerson.width !== pw || firstPerson.height !== ph) {
+        firstPerson.width = pw
+        firstPerson.height = ph
+      }
+      inset.setTransform(1, 0, 0, 1, 0, 0)
+      inset.drawImage(canvas, 0, canvas.height - ph, pw, ph, 0, 0, pw, ph)
+      inset.setTransform(dpr, 0, 0, dpr, 0, 0)
+      drawFirstPersonScale(inset, nose, orientation(frame, config.azimuth))
+      const layout = new LabelLayout(iw, ih)
+      drawLeadPoints(
+        inset,
+        layout,
+        projectLeads(layout, leads, (p) => nose.project(p), true),
+      )
+    }
+    world.update(rig.camera, platform, rig.span, config.siteEast, config.siteNorth, config.ground)
+    const layout = new LabelLayout(w, h)
+    // Keep balloon and distance labels clear of the floating nose camera.
+    const panel = firstPerson.parentElement
+    if (panel && readings.length && panel.offsetWidth) {
+      const rx = panel.offsetWidth / 2
+      const ry = panel.offsetHeight / 2
+      layout.occupied.push({ x: panel.offsetLeft + rx, y: panel.offsetTop + ry, rx, ry })
+    }
+    drawWorldOverlay(ctx, rig, rec, view, paths, readings, leads, layout)
     launch.group.visible =
       config.launcher !== 'air' && rig.span < rocket.length * 95 && !mounted(view.camera)
     if (!rec.started && !orbiting) {

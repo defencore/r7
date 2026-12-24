@@ -10,6 +10,40 @@ const config = { ...defaults(), windSpeed: 0, elevation: 90 }
 const target = { ...balloon(0), id: 'first', speed: 0, east: 0, north: 0, altitude: 25 }
 const library = { rockets: [config.rocket], motors: [config.motor] }
 
+test('new and restored launch setups cap balloon speeds at 5000 m/s', () => {
+  for (const motion of ['steady', 'random'] as const) {
+    const targets = [0, 4999.9, 5000, 5000.1].map((speed, i) => ({ ...balloon(i), motion, speed }))
+    const original = structuredClone(targets)
+    const expected = [0, 4999.9, 5000, 5000]
+    const rec = new Recorder(config, targets)
+    assert.deepEqual(
+      rec.run.targets.map((t) => t.speed),
+      expected,
+    )
+    const saved = sessionData(rec, defaultView)
+    saved.current.targets = targets
+    const restored = resume(saved, library)!.rec
+    assert.deepEqual(
+      restored.run.targets.map((t) => t.speed),
+      expected,
+    )
+    assert.deepEqual(targets, original)
+  }
+})
+
+test('the speed cap applies on reset without altering an older flight', () => {
+  const rec = new Recorder(config, [target])
+  rec.toggle()
+  rec.tick(0.05)
+  const saved = sessionData(rec, defaultView)
+  saved.current.targets = [{ ...target, speed: 5100 }]
+  const restored = resume(saved, library)!.rec
+  assert.equal(restored.run.targets[0].speed, 5100)
+  restored.reset()
+  assert.equal(restored.run.targets[0].speed, 5000)
+  assert.equal(restored.saved[0].targets[0].speed, 5100)
+})
+
 test('balloon contact uses the 3D envelope and basket across sample boundaries', () => {
   const point = (x: number, y: number, z = 0, time = 0) => ({
     time,
