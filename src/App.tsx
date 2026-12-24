@@ -22,6 +22,7 @@ import { balloon, defaults, preset } from './flight/models'
 import { angleKey, keyPower, steeringKeys, updateKeys } from './flight/keyboard'
 import { readSession, saveSession } from './flight/cache'
 import { Recorder } from './flight/recorder'
+import { canDeploy } from './physics/recovery'
 import { defaultView, restoreView, selectCamera, cameras, type View } from './scene/camera'
 import { Library, readCatalog } from './ui/Library'
 import { Site } from './ui/Site'
@@ -209,8 +210,8 @@ export default function App() {
       }
       if (rec.reviewing || rec.complete) return
       if (rec.playing && !rec.frame.onGuide) {
-        if (e.code === 'KeyM') rec.input.main = true
-        if (e.code === 'KeyG') rec.input.drogue = true
+        if (e.code === 'KeyM' && canDeploy(rec.run.config, rec.frame, 'main')) rec.input.main = true
+        if (e.code === 'KeyG' && canDeploy(rec.run.config, rec.frame, 'drogue')) rec.input.drogue = true
       }
       if (rec.run.config.control !== 'manual' || !rec.run.config.finIds.length) return
       if (rec.input.aim) angleKey(rec, e.code)
@@ -368,7 +369,6 @@ export default function App() {
           close={close}
           apply={(settings) => {
             change(settings)
-            changeView({ showMap: true })
             setDrawer(false)
             close()
           }}

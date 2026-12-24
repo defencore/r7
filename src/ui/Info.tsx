@@ -30,6 +30,10 @@ export function Help({ close }: { close: () => void }) {
         </p>
         <h3>Watch and steer</h3>
         <p>
+          Flight aids start off. Open Settings to turn on individual aids. Use the Field map button to
+          show the map. The browser remembers your choices.
+        </p>
+        <p>
           Drag to orbit in Follow, Close-up or Trajectory, including during replay. Follow keeps the
           rocket in view. Zoom in with Close-up to inspect the launcher dials before liftoff. In flight,
           Close-up shows the vehicle at its original scale. Trajectory frames the flight path. Scroll or
@@ -120,19 +124,44 @@ export function Help({ close }: { close: () => void }) {
           in the flight.
         </p>
         <p>
-          G-load shows the total accelerometer reading. The pad supports the rocket at 1 g. In free fall
-          with no drag the reading drops to zero. Axial g is positive toward the nose. Lateral g measures
-          the load across the body, including during turns.
+          G-load shows the total accelerometer reading. The pad supports the rocket at 1 g. An air
+          release starts at a 0 g baseline until the first 0.01 s interval ends. Unpowered free fall
+          without drag reads 0 g. Axial and lateral loads use the body axis at the start of the interval.
+          Axial g is positive toward the nose.
         </p>
         <p>
           With fin control enabled, expand Max fin for individual deflections and estimated normal forces
           in newtons. In Flight log, open Fin loads and choose a peak to inspect the exact sample. Use
-          View in simulator to replay it. Component loads shows attachment forces for complete
-          assemblies.
+          View in simulator to replay it. In Component loads, choose a peak to see when an assembly first
+          reached its maximum estimated attachment force. These estimates exclude local stress and ground
+          impact.
+        </p>
+        <p>
+          A stalled fin produces less steering force and more drag. It recovers as the local flow angle
+          falls. Fin loss depends on the magnitude and duration of bending at the root. Losing a pair can
+          leave one axis unstable. Uneven losses can cause roll even with neutral controls. Check Events
+          for the time and Fin loads for the estimated bending moment and limit at that instant.
+        </p>
+        <p>
+          Rotation shows angular speed between successive recorded poses, including roll. Roll rate shows
+          signed spin about the body axis. Its peak is the largest magnitude in either direction. Flight
+          data also shows roll acceleration from three consecutive samples.
+        </p>
+        <p>
+          After a fin detaches, the center of mass can move off the motor axis. This changes how thrust
+          turns the rocket. In Flight log → Flight data, select CG offset to see the shift in
+          millimeters. Rotational dynamics shows its direction and the full inertia tensor. Earlier
+          recordings keep their original motion model.
         </p>
         <h3>Recover and replay</h3>
         <p>
-          Set a main parachute alone or a drogue followed by a main. Use the in-flight buttons to
+          A canopy can tear under load as it opens. A torn drogue leaves the main available. A torn main
+          ends parachute recovery for that flight. Inspect Canopy load in Flight data. Fin and canopy
+          strength are illustrative estimates.
+        </p>
+        <p>
+          Set a main parachute alone or a drogue followed by a main. Automatic apogee and descent
+          altitude triggers wait for burnout. Timers run from launch. Use the in-flight buttons to
           override the trigger after leaving the guide. Drag the timeline to pause and inspect a recorded
           frame. Use Flight log to jump to events or export data. R7 saves your setup and recording in
           this browser. After touchdown, choose Replay to review the flight or New flight to launch again
@@ -171,9 +200,16 @@ export function Help({ close }: { close: () => void }) {
           ). The nearest listed place within 25 km is a reference point. The field itself is fictional.
         </p>
         <p>
-          This educational simulation uses a single rigid vehicle, one motor, estimated subsonic drag and
+          This educational simulation uses a single rigid vehicle, one motor, estimated drag and
           simplified fin steering. Dimensions and masses may be estimated on import. The example motors
           are illustrative. Do not use R7 to validate a real launch.
+        </p>
+        <p>
+          Altitude is relative to the field. New flights use standard pressure and temperature at the
+          height above sea level to calculate density and the local speed of sound. Wind is uniform. In
+          Flight log, select Mach to see when airspeed crosses the speed of sound. The simulation
+          approximates wave drag and changes in fin response with smooth curves. It does not resolve
+          individual shock waves or heating.
         </p>
       </div>
     </Dialog>

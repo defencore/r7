@@ -3,6 +3,7 @@ import { ChevronUp } from 'lucide-react'
 import type { Recorder, Recording } from '../flight/recorder'
 import type { FinAxes, Frame } from '../types'
 import { angleReadings } from '../physics/angles'
+import { finSetLabels } from '../physics/finLabels'
 import { mix } from '../physics/fins'
 import { finLoads, finPeaks } from '../physics/loads'
 import { TelemetryGauge } from './TelemetryGauge'
@@ -12,6 +13,12 @@ import './angleReadings.css'
 function signed(value: number, digits: number) {
   const rounded = Number(value.toFixed(digits))
   return (rounded > 0 ? '+' : '') + rounded.toFixed(digits)
+}
+
+function finStatus(fin: ReturnType<typeof finLoads>[number]) {
+  if (fin.detached) return 'Detached'
+  if (fin.stalled) return 'Stall · ' + Math.round(fin.efficiency * 100) + '%'
+  return null
 }
 
 export function LoadSummary({ frame }: { frame: Frame }) {
@@ -32,6 +39,7 @@ export function LoadSummary({ frame }: { frame: Frame }) {
 
 function FinTable({ run, frame, seek }: { run: Recording; frame: Frame; seek: (t: number) => void }) {
   const { config, frames } = run
+  const labels = useMemo(() => finSetLabels(config.rocket.fins), [config.rocket.fins])
   const peaks = useMemo(() => finPeaks(config, frames), [config, frames])
   const fins = finLoads(config, frame)
   if (!fins.length) return <p className="note">This model has no Freeform Fin Sets.</p>
@@ -55,7 +63,10 @@ function FinTable({ run, frame, seek }: { run: Recording; frame: Frame; seek: (t
       <tbody>
         {fins.map((fin, i) => {
           const peak = peaks[i]
-          const name = fin.name + ' · ' + fin.index
+          const name = labels.get(fin.id) + ' · ' + fin.index
+          const status = finStatus(fin)
+          const { overload } = fin
+          const missing = fin.detached && !fin.normal && !overload
           return (
             <tr
               key={fin.id + '-' + fin.index}
@@ -63,11 +74,19 @@ function FinTable({ run, frame, seek }: { run: Recording; frame: Frame; seek: (t
                 frame.maxFinLoad > 0 && Math.abs(fin.normal) === frame.maxFinLoad ? 'mostLoaded' : ''
               }
             >
-              <td>{name}</td>
+              <td>
+                {name}
+                {status && <small className="finStatus">{status}</small>}
+                {overload && (
+                  <small className="finStatus">
+                    Root {Math.abs(overload.moment).toPrecision(4)} / {overload.limit.toPrecision(4)} N·m
+                  </small>
+                )}
+              </td>
               {fin.active ? (
                 <>
-                  <td>{signed(fin.angle, 1)}°</td>
-                  <td>{signed(fin.normal, 3)} N</td>
+                  <td>{missing ? '—' : signed(fin.angle, 1) + '°'}</td>
+                  <td>{missing ? '—' : signed(fin.normal, 3) + ' N'}</td>
                   <td>
                     {peak.peak ? (
                       <button
@@ -109,8 +128,12 @@ export function FinLog({
       <FinTable run={run} frame={frame} seek={seek} />
       <p className="note">
         Normal force is the estimated load from steering, signed in each fin’s local direction. Select a
-        peak to see that instant. Roll loads assume opposing forces. Hinge torque and structural stress
-        are outside this model.
+        peak to see that instant. Roll loads assume opposing forces.{' '}
+        {run.physicsVersion >= 7 &&
+          'Stall shows remaining steering effectiveness. Detached fins retain their peak reading. '}
+        {run.physicsVersion >= 8 &&
+          'During overload, Root shows bending moment / estimated limit. Brief peaks can subside before the fin detaches. '}
+        Hinge torque and structural stress are outside this model.
       </p>
     </>
   )
@@ -194,6 +217,8 @@ function AngleReadings({ rows }: { rows: ReturnType<typeof angleRows> }) {
 
 // Compact rows keep the rocket and attitude dial visible while steering.
 function LiveGrid({ run, frame }: { run: Recording; frame: Frame }) {
+  const sets = run.config.rocket.fins
+  const labels = useMemo(() => finSetLabels(sets), [sets])
   const fins = finLoads(run.config, frame).filter((f) => f.active)
   const rows: (typeof fins)[] = []
   for (const fin of fins) {
@@ -218,18 +243,28 @@ function LiveGrid({ run, frame }: { run: Recording; frame: Frame }) {
             const first = row[0]
             return (
               <tr key={first.id}>
-                <td>{first.name}</td>
-                {row.map((f) => (
-                  <td
-                    key={f.index}
-                    title={f.name + ' · ' + f.index}
-                    className={
-                      frame.maxFinLoad > 0 && Math.abs(f.normal) === frame.maxFinLoad ? 'mostLoaded' : ''
-                    }
-                  >
-                    {signed(f.normal, 3)} N<small>{signed(f.angle, 1)}°</small>
-                  </td>
-                ))}
+                <td>{labels.get(first.id)}</td>
+                {row.map((f) => {
+                  const status = finStatus(f)
+                  return (
+                    <td
+                      key={f.index}
+                      title={labels.get(f.id) + ' · ' + f.index}
+                      className={
+                        frame.maxFinLoad > 0 && Math.abs(f.normal) === frame.maxFinLoad
+                          ? 'mostLoaded'
+                          : ''
+                      }
+                    >
+                      {(!f.detached || !!f.normal || !!f.overload) && (
+                        <>
+                          {signed(f.normal, 3)} N<small>{signed(f.angle, 1)}°</small>
+                        </>
+                      )}
+                      {status && <small className="finStatus">{status}</small>}
+                    </td>
+                  )
+                })}
               </tr>
             )
           })}

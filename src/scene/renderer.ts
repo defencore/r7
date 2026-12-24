@@ -16,6 +16,7 @@ import { drawWorldOverlay } from './sky'
 import { createBalloons } from './balloons'
 import { createWorld } from './world'
 import { createWindsock } from './windsock'
+import { canopyFill } from '../physics/airframe'
 import type { Recorder } from '../flight/recorder'
 import { forecast, targetReadings, type Forecast, type TargetReading } from '../flight/forecast'
 import { drawLeadPoints, LabelLayout, leadPoints, projectLeads } from './targetLabels'
@@ -240,6 +241,8 @@ export function createScene(
       config.control === 'off' || frame.onGuide ? [] : config.finIds,
       cmd,
       config.finLimit,
+      frame.finFlow,
+      frame.finReference,
     )
     flame.group.visible = frame.thrust > 0
     if (flame.group.visible) flame.update(frame.time, frame.thrust / model.peak)
@@ -248,7 +251,12 @@ export function createScene(
       chute.position.y = rocket.length
       if (chute.visible) {
         chute.quaternion.copy(craft.quaternion).invert()
-        chute.scale.setScalar(Math.min(1, 0.08 + (frame.time - (frame.deployedAt ?? 0)) * 3))
+        const fill =
+          run.physicsVersion >= 7
+            ? canopyFill(frame, frame.time)
+            : Math.min(1, 0.08 + (frame.time - (frame.deployedAt ?? 0)) * 3)
+        chute.visible = fill > 0
+        chute.scale.setScalar(fill)
       }
     }
     rig.camera.setViewOffset(w, h, 0, rig.offsetY, w, fullHeight)

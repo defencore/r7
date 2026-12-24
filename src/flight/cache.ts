@@ -1,5 +1,5 @@
 import type { AngleTarget, Config, Frame, Motor, Rocket } from '../types.ts'
-import { CURRENT_PHYSICS } from '../physics/index.ts'
+import { CURRENT_PHYSICS, physicsVersions } from '../physics/index.ts'
 import { defaultServo } from '../physics/servo.ts'
 import { appendFrame, createRecording, emptyInput, Recorder, type Recording } from './recorder.ts'
 import { defaultSite, moveOnMap } from './site.ts'
@@ -34,6 +34,7 @@ interface StoredSession {
   power: number
   angleStep?: number
   aim?: AngleTarget
+  viewVersion?: number
   view: View
 }
 
@@ -69,7 +70,8 @@ function rebuild(data: StoredRun, library: Library): Recording | undefined {
   // Never recalculate an existing flight with a newer motion model.
   // A setup waiting on the pad, however, starts with the current integrator.
   const version = data.id ? (data.version ?? 2) : CURRENT_PHYSICS
-  const physicsVersion = version < 3 ? 2 : version === 3 || version === 4 ? version : CURRENT_PHYSICS
+  const physicsVersion =
+    version < 3 ? 2 : (physicsVersions.find((v) => v === version) ?? CURRENT_PHYSICS)
   const config = {
     ...data.config,
     ...site,
@@ -109,6 +111,7 @@ export function sessionData(rec: Recorder, view: View): StoredSession {
     power: rec.input.power,
     angleStep: rec.angleStep,
     aim: rec.input.aim,
+    viewVersion: 2,
     view,
   }
 }
@@ -127,7 +130,27 @@ export function resume(data: StoredSession, library: Library) {
   rec.input.power = data.power
   rec.angleStep = data.angleStep ?? rec.angleStep
   if (data.aim && current.config.control === 'manual') rec.input.aim = data.aim
-  return { rec, view: data.view }
+  // The app used to save the full preset on first render, even when the
+  // user never opened Settings. Only migrate that exact combination once.
+  const view = { ...data.view }
+  if (
+    data.viewVersion === undefined &&
+    view.showPrediction === false &&
+    view.showTargetPaths === false
+  ) {
+    const oldPreset = [
+      'showMap',
+      'showFirstPerson',
+      'showGuide',
+      'showTrail',
+      'showLeadPoints',
+      'showWind',
+    ] as const
+    if (oldPreset.every((key) => view[key] === true)) {
+      for (const key of oldPreset) view[key] = false
+    }
+  }
+  return { rec, view }
 }
 
 export function readSession(library: Library) {

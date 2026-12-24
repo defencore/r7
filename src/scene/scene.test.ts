@@ -8,6 +8,28 @@ import { CameraRig, defaultView, launchView, restoreView, vec, type View } from 
 import { updateKeys } from '../flight/keyboard.ts'
 import { Recorder } from '../flight/recorder.ts'
 
+test('all optional flight aids start off and can be restored independently', () => {
+  const aids = [
+    'showMap',
+    'showFirstPerson',
+    'showGuide',
+    'showTrail',
+    'showPrediction',
+    'showTargetPaths',
+    'showLeadPoints',
+    'showWind',
+  ] as const
+  for (const key of aids) {
+    assert.equal(defaultView[key], false, key)
+    assert.equal(restoreView()[key], false, key)
+    const view = restoreView({ [key]: true })
+    assert.deepEqual(
+      aids.filter((other) => view[other]),
+      [key],
+    )
+  }
+})
+
 test('world up in body coordinates tracks the actual rocket roll and pitch', () => {
   const pose = { direction: { x: 1, y: 0, z: 0 }, bank: 0 }
   const read = (bank: number) => orientation({ ...pose, bank }, 90)

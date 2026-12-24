@@ -20,8 +20,10 @@ import { Numeric, Parachute, Select, Slider, Thumbnail, Toggle } from './Fields'
 import { balloon, compass, maxBalloonSpeed, motorMatches, type Target } from '../flight/models'
 import { BalloonPlacement } from './BalloonPlacement'
 import { formatSite } from '../flight/site'
+import { pressureLabel } from '../flight/atmosphere'
 import { PlaceName } from './PlaceName'
 import { motorProfile } from '../physics/motor'
+import { finSetLabels } from '../physics/finLabels'
 import type { Chute, Config, Motor, Vec } from '../types'
 import type { Recorder, Recording } from '../flight/recorder'
 import './siteLaunch.css'
@@ -146,7 +148,11 @@ function Launcher({ config: c, change, site }: { config: Config; change: Update;
             max={500}
             change={(airSpeed) => change({ airSpeed })}
           />
-          <p className="note">Height above the field. Initial speed is along the rocket’s axis.</p>
+          <p className="note">
+            Height above the field. Standard pressure at release is{' '}
+            <b>{pressureLabel(c.siteAltitude + c.airAltitude)}</b>. Initial speed is along the rocket’s
+            axis.
+          </p>
         </>
       )}
       <Slider
@@ -311,6 +317,7 @@ function ServoSettings({ run, change }: { run: Recording; change: Update }) {
 function Guidance({ run, change }: { run: Recording; change: Update }) {
   const c = run.config
   const available = c.rocket.fins.filter((f) => f.freeform)
+  const labels = finSetLabels(available)
   if (!available.length)
     return (
       <p className="note">
@@ -355,7 +362,7 @@ function Guidance({ run, change }: { run: Recording; change: Update }) {
                   })
                 }
               />
-              {f.name} · {f.count} fins
+              {labels.get(f.id)} · {f.count} fins
             </label>
           ))}
           {!c.finIds.length && (
@@ -628,7 +635,11 @@ export function Setup({
               max={9000}
               change={(siteAltitude) => change({ siteAltitude })}
             />
-            <p className="note">Above sea level. Affects air density.</p>
+            <p className="note">
+              Above sea level. Affects air density.
+              <br />
+              Standard pressure <b>{pressureLabel(c.siteAltitude)}</b>
+            </p>
             <Slider
               label="Wind speed"
               unit="m/s"

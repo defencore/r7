@@ -18,7 +18,9 @@ import {
   Wind,
 } from 'lucide-react'
 import { compass, clock } from '../flight/models'
+import type { Frame } from '../types'
 import { extendForecast } from '../flight/forecast'
+import { canDeploy } from '../physics/recovery'
 import type { Recorder } from '../flight/recorder'
 import {
   cameras,
@@ -60,9 +62,9 @@ function FlightControls({ rec }: { rec: Recorder }) {
   if (!rec.started || rec.reviewing || rec.complete) return null
   return (
     <>
-      {c.recovery !== 'off' && !frame.main && (
+      {canDeploy(c, frame, 'main') && (
         <div className="deploy">
-          {c.recovery === 'dual' && !frame.drogue && (
+          {canDeploy(c, frame, 'drogue') && (
             <button
               className="glass"
               disabled={frame.onGuide || !rec.playing}
@@ -87,6 +89,35 @@ function FlightControls({ rec }: { rec: Recorder }) {
         </div>
       )}
     </>
+  )
+}
+
+function FlightState({ phase, frame, started }: { phase: string; frame: Frame; started: boolean }) {
+  let lost = 0
+  let stalled = 0
+  for (const fin of Object.values(frame.finFlow ?? {})) {
+    if (fin.detached) lost++
+    else if (fin.stalled) stalled++
+  }
+  const warnings: string[] = []
+  if (frame.mainTorn) warnings.push('Main torn')
+  if (frame.drogueTorn) warnings.push('Drogue torn')
+  if (lost) warnings.push(lost === 1 ? '1 fin lost' : lost + ' fins lost')
+  if (stalled) warnings.push(stalled === 1 ? 'Fin stall' : stalled + ' fins stalled')
+  const summary = warnings.join(' · ')
+  return (
+    <div className="state glass" title={summary || undefined}>
+      {!summary && <i className={started ? 'active' : ''} />}
+      <span>
+        <span>{phase}</span>
+        {summary && (
+          <span className="flightWarning" role="status" aria-label={summary}>
+            {warnings[0]}
+            {warnings.length > 1 && ' +' + (warnings.length - 1)}
+          </span>
+        )}
+      </span>
+    </div>
   )
 }
 
@@ -216,10 +247,7 @@ export function Viewport({ aim, site, rec, reset, view, change, expanded, expand
       />
       <ViewCompass ref={heading} />
       <div className="overlayTop">
-        <div className="state glass">
-          <i className={rec.started ? 'active' : ''} />
-          {phase}
-        </div>
+        <FlightState phase={phase} frame={frame} started={rec.started} />
         <div className="viewTools">
           {onboard && (
             <button

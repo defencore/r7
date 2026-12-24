@@ -250,6 +250,12 @@
   font-size: 10px;
   font-weight: 500;
 }
+.finTable .finStatus,
+.finDetails .finStatus {
+  display: block;
+  color: var(--warning, #b2331a);
+  font-weight: 750;
+}
 .finDetails .loadSummary {
   font-size: 11px;
   gap: 3px;

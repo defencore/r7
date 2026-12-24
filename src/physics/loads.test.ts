@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { defaults } from '../flight/models.ts'
+import { standardAir } from '../flight/atmosphere.ts'
+import { Recorder } from '../flight/recorder.ts'
+import { traces, traceY } from '../flight/traces.ts'
 import type { Config, Input } from '../types.ts'
-import { airframe } from './airframe.ts'
+import { airframe, density } from './airframe.ts'
+import { flightCsv } from './csv.ts'
 import { DT, initialFrame, loads, step } from './index.ts'
 import { loadFactors } from './loads.ts'
 import { add, dot, norm, scale, sub } from './vector.ts'
@@ -102,6 +106,109 @@ function unpoweredRelease() {
   return config
 }
 
+test('a free-fall record has no fictitious support load at release, on rewind or in CSV', async () => {
+  const config = unpoweredRelease()
+  config.rocket = { ...config.rocket, cd: 0 }
+  config.recovery = 'off'
+  config.elevation = 0
+  config.airSpeed = 0
+  const rec = new Recorder(config)
+  rec.toggle()
+  rec.tick(2)
+  const { frames } = rec.run
+  assert.equal(frames.length, 201)
+  for (const f of frames) {
+    near(f.acceleration.y, -g0)
+    near(f.g, 0)
+    near(f.axialG, 0)
+    near(f.lateralG, 0)
+    for (const part of loads(config, f)) near(part.force, 0)
+  }
+  near(rec.peaks.g, 0)
+  near(rec.peaks.lateralG, 0)
+  const { minimum, peak } = traces(frames, 60).g
+  for (const signed of [false, true]) {
+    const y = traceY(minimum, peak, signed)
+    assert.ok(frames.every((f) => y(f.g) === (signed ? 50 : 100)))
+  }
+  rec.seek(0)
+  assert.equal(rec.peaks.g, 0)
+  assert.equal(rec.peaks.lateralG, 0)
+  const [header, ...rows] = (await flightCsv(config, frames).text()).trim().split('\r\n')
+  for (const field of ['specific_g', 'axial_g', 'lateral_g']) {
+    const col = header.split(',').indexOf('"' + field + '"')
+    assert.ok(col >= 0 && rows.every((row) => row.split(',')[col] === '0'))
+  }
+})
+
+test('legacy density is exponential and the current atmosphere uses absolute elevation', () => {
+  near(density(0), 1.225)
+  near(density(8500), 1.225 / Math.E)
+  near(density(-2000), density(-1000))
+  assert.ok(density(-1000) > density(-500) && density(-500) > density(0))
+  const low = unpoweredRelease()
+  low.siteAltitude = -200
+  low.airAltitude = 300
+  const high = { ...low, siteAltitude: 90, airAltitude: 10 }
+  const a = step(low, initialFrame(low), idle)
+  const b = step(high, initialFrame(high), idle)
+  assert.deepEqual(a.dragForce, b.dragForce)
+  near(a.g, b.g)
+  near(a.position.y - b.position.y, 290)
+})
+
+test('passive drop uses air-relative dynamic pressure across field level and sea level', () => {
+  const config = unpoweredRelease()
+  config.recovery = 'off'
+  config.ground = false
+  config.siteAltitude = 3
+  config.airAltitude = 1
+  config.airSpeed = 0
+  config.windSpeed = 4
+  config.windAzimuth = 90
+  config.rocket = { ...config.rocket, diameter: 0.1, cd: 0.5 }
+  const referenceArea = Math.PI * 0.05 ** 2
+  let prev = initialFrame(config)
+  for (let i = 0; i < 200; ++i) {
+    const next = step(config, prev, idle)
+    const altitudeASL = 3 + prev.position.y
+    const rho = standardAir(altitudeASL).density
+    const { x, y, z } = next.velocity
+    const q = (rho / 2) * ((x - 4) ** 2 + y ** 2 + z ** 2)
+    const expectedDrag = q * 0.5 * referenceArea
+    near(norm(next.dragForce!), expectedDrag)
+    near(next.g, expectedDrag / (g0 * prev.mass))
+    assert.ok(!next.landed)
+    prev = next
+  }
+  assert.ok(prev.position.y < -config.siteAltitude)
+})
+
+test('passive drag opposes relative motion even when a tailwind pushes in the ground direction', () => {
+  const config = unpoweredRelease()
+  config.recovery = 'off'
+  config.elevation = 0
+  config.azimuth = config.windAzimuth = 90
+  config.windSpeed = 8
+  config.airSpeed = 3
+  const rec = new Recorder(config)
+  rec.toggle()
+  rec.tick(2)
+  const { frames } = rec.run
+  assert.ok(frames[1].dragForce!.x > 0 && frames[1].velocity.x > 0)
+  for (const f of frames.slice(1)) {
+    const { x, y, z } = f.velocity
+    const speed = Math.hypot(x - 8, y, z)
+    const drag = f.dragForce!
+    near(f.speed, Math.hypot(x, y, z))
+    near(f.airspeed, speed)
+    const workRate = (x - 8) * drag.x + y * drag.y + z * drag.z
+    assert.ok(workRate < 0)
+    near(workRate, -speed * Math.hypot(drag.x, drag.y, drag.z))
+    near(f.g, Math.hypot(f.axialG, f.lateralG))
+  }
+})
+
 test('a main deployment preserves the partially open drogue load for the preceding interval', () => {
   const config = unpoweredRelease()
   config.recovery = 'dual'
@@ -119,7 +226,7 @@ test('a main deployment preserves the partially open drogue load for the precedi
   const area = (1.5 * Math.PI * (config.drogue.diameter * fill) ** 2) / 4
   near(next.canopyDragArea, area)
   // Implicit drag uses the new velocity and the start-of-interval density.
-  const pressure = 0.5 * 1.225 * Math.exp(-prev.position.y / 8500) * next.speed ** 2
+  const pressure = 0.5 * standardAir(config.siteAltitude + prev.position.y).density * next.speed ** 2
   const acceleration = (pressure * (area + airframe(config).dragArea)) / prev.mass
   near(next.g, acceleration / g0)
   const chute = config.rocket.parts.find((part) => part.type === 'parachute')!

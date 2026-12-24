@@ -8,6 +8,7 @@ import { airframe } from './airframe.ts'
 import { initialFrame, step, DT } from './index.ts'
 import { finLoads, finPeaks } from './loads.ts'
 import { flightCsv } from './csv.ts'
+import { finSetLabels } from './finLabels.ts'
 import { bodyAxes, dot, norm } from './vector.ts'
 import type { Config } from '../types.ts'
 
@@ -17,6 +18,44 @@ function manual(): Config {
 function near(actual: number, expected: number, tolerance = 1e-9) {
   assert.ok(Math.abs(actual - expected) < tolerance, `expected ${expected}, got ${actual}`)
 }
+
+test('duplicate set names keep distinct UI and CSV labels in model order, including inactive sets', async () => {
+  const cfg = manual()
+  const base = cfg.rocket.fins[0]
+  const sets = ['Tail', 'Tail (1)', 'Tail', 'Front'].map((name, i) => ({
+    ...base,
+    id: 'set-' + i,
+    name,
+    count: 2,
+  }))
+  const original = structuredClone(sets)
+  cfg.rocket = { ...cfg.rocket, fins: sets }
+  cfg.finIds = [sets[2].id]
+  const labels = finSetLabels(sets)
+  assert.deepEqual(
+    sets.map(({ id }) => labels.get(id)),
+    ['Tail (2)', 'Tail (1)', 'Tail (3)', 'Front'],
+  )
+  const frame = { ...initialFrame(cfg), yaw: 1, finPressure: 1 }
+  const [head, values] = (await flightCsv(cfg, [frame]).text()).split('\r\n')
+  const header = head.split(',').map((s) => s.replaceAll('"', ''))
+  const row = values.split(',')
+  assert.equal(row.length, header.length)
+  assert.equal(new Set(header).size, header.length)
+  const fins = finLoads(cfg, frame)
+  for (const [suffix, field] of [
+    [' [deg]', 'angle'],
+    [' normal [N]', 'normal'],
+  ] as const) {
+    const start = header.indexOf('Tail (2) 1' + suffix)
+    assert.ok(start >= 0)
+    for (const [i, fin] of fins.entries()) {
+      assert.equal(header[start + i], labels.get(fin.id) + ' ' + fin.index + suffix)
+      near(Number(row[start + i]), fin[field], 1e-7)
+    }
+  }
+  assert.deepEqual(sets, original)
+})
 
 test('a short steering pulse survives the tick boundary, seek, storage and CSV export', async () => {
   const cfg = { ...manual(), launcher: 'rail' as const, elevation: 56, azimuth: 2 }

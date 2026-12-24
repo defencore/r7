@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { MapPin, MoveRight, RotateCcw } from 'lucide-react'
 import type { Config } from '../types'
 import { compass } from '../flight/models'
+import { pressureLabel } from '../flight/atmosphere'
 import { defaultSite, moveOnMap, setCoordinates, type SitePoint } from '../flight/site'
 import { atlas } from '../scene/world'
 import { Dialog, Numeric, Slider } from './Fields'
@@ -164,6 +165,9 @@ export function Site({
             unit="m ASL"
             change={setSiteAltitude}
           />
+          <p className="note siteHint">
+            Standard pressure <b>{pressureLabel(siteAltitude)}</b>
+          </p>
           <h3>
             Wind <MoveRight style={{ transform: 'rotate(' + (wind.windAzimuth - 90) + 'deg)' }} />{' '}
             {compass(wind.windAzimuth)}

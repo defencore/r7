@@ -7,6 +7,33 @@ import { resume, sessionData } from './cache.ts'
 import { defaults } from './models.ts'
 import { createRecording, Recorder } from './recorder.ts'
 
+test('only the old automatic aid preset is switched off once, keeping the flight and camera', () => {
+  const cfg = defaults()
+  const library = { rockets: [cfg.rocket], motors: [cfg.motor] }
+  const rec = new Recorder(cfg)
+  rec.toggle()
+  rec.tick(0.25)
+  const view = {
+    ...defaultView,
+    zoom: 2,
+    showMap: true,
+    showFirstPerson: true,
+    showGuide: true,
+    showTrail: true,
+    showLeadPoints: true,
+    showWind: true,
+  }
+  const saved = sessionData(rec, view)
+  assert.deepEqual(resume(saved, library)!.view, view)
+  delete saved.viewVersion
+  const restored = resume(saved, library)!
+  assert.deepEqual(restored.view, { ...defaultView, zoom: 2 })
+  assert.deepEqual(restored.rec.run.frames, rec.run.frames)
+  const custom = { ...view, showTrail: false }
+  assert.deepEqual(resume({ ...saved, view: custom }, library)!.view, custom)
+  assert.deepEqual(resume(sessionData(restored.rec, view), library)!.view, view)
+})
+
 test('telemetry includes peaks skipped at high playback rates and excludes future samples on rewind', () => {
   const rec = new Recorder({ ...defaults(), windSpeed: 4, windAzimuth: 270 })
   rec.rate = 25
@@ -82,8 +109,8 @@ test('telemetry starts at release and follows the active recording and restored 
     altitude: 350,
     altitudeTime: 0,
     speed: 35,
-    g: 1,
-    lateralG: rec.frame.lateralG,
+    g: 0,
+    lateralG: 0,
     fin: 0,
     range: 0,
   }
@@ -287,7 +314,7 @@ test('rate and delay settings reproduce manual and waypoint motion across a mid-
       rec.tick(0.02)
       const data = JSON.parse(JSON.stringify(sessionData(rec, defaultView)))
       const restored = resume(data, library)!.rec
-      assert.equal(restored.run.physicsVersion, 5)
+      assert.equal(restored.run.physicsVersion, CURRENT_PHYSICS)
       assert.deepEqual(restored.run, rec.run)
       assert.ok(restored.frame.servo)
       assert.notEqual(restored.frame.pitch, restored.frame.servo.target.pitch)

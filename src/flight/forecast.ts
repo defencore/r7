@@ -92,6 +92,10 @@ class Projection {
       rec.index < this.start ||
       rec.run.frames[this.start] !== this.origin ||
       rec.frame.time > this.end.time ||
+      // The old path length ends at deployment. After a tear the new
+      // forecast must start at the current free-flight sample.
+      rec.frame.mainTorn !== this.origin.mainTorn ||
+      rec.frame.drogueTorn !== this.origin.drogueTorn ||
       !sameCommand(this.input, input)
     )
       return false
@@ -117,7 +121,8 @@ class Projection {
       const done = frame.landed || frame.time >= horizon
       const stride = frame.main || frame.drogue ? 25 : 5
       if (done || i % stride === 0 || frame.events.length || i === seconds / DT - 1) {
-        if (!underCanopy) {
+        // The travel prefix ends at the first deployment, even if the canopy tears.
+        if (!underCanopy && this.travel.length === this.samples.length) {
           const previous = this.samples.at(-1) ?? this.origin
           this.travel.push((this.travel.at(-1) ?? 0) + norm(sub(frame.position, previous.position)))
         }

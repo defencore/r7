@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { flightCsv } from '../physics/csv.ts'
 import { defaultView } from '../scene/camera.ts'
 import { resume, sessionData } from './cache.ts'
+import { staticPressurePa } from './atmosphere.ts'
 import { defaults } from './models.ts'
 import { Recorder } from './recorder.ts'
 import { formatSite, defaultSite, moveOnMap, setCoordinates } from './site.ts'
@@ -100,9 +101,17 @@ test('the ground toggle and elevation survive reload and distinguish AGL from AS
   assert.ok(restored.frame.position.y < 0)
   const csv = await flightCsv(restored.run.config, restored.run.frames).text()
   const rows = csv.trim().split('\r\n')
-  assert.ok(rows[0].endsWith('"site_altitude_m","altitude_asl_m","ground_enabled"'))
-  const values = rows.at(-1)!.split(',').slice(-3).map(Number)
+  const columns = rows[0].split(',')
+  const start = columns.indexOf('"site_altitude_m"')
+  assert.deepEqual(columns.slice(start, start + 4), [
+    '"site_altitude_m"',
+    '"altitude_asl_m"',
+    '"ground_enabled"',
+    '"static_pressure_Pa"',
+  ])
+  const values = rows.at(-1)!.split(',').slice(start).map(Number)
   assert.equal(values[0], config.siteAltitude)
   assert.ok(Math.abs(values[1] - (config.siteAltitude + rec.frame.position.y)) < 1e-6)
   assert.equal(values[2], 0)
+  assert.ok(Math.abs(values[3] - staticPressurePa(config.siteAltitude + rec.frame.position.y)!) < 1e-6)
 })

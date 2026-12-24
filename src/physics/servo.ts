@@ -1,11 +1,11 @@
-import type { Config, FinAxes, Servo, ServoState } from '../types.ts'
+import type { Config, FinAxes, FinFlowMap, Servo, ServoState } from '../types.ts'
 import type { airframe } from './airframe.ts'
-import { finFraction, type Command } from './fins.ts'
+import { finFraction, finSide, type Command } from './fins.ts'
 
 // Illustrative simulator settings, independent of any hardware profile.
 export const defaultServo: Servo = { model: 'rate', speed: 180, delayMs: 50 }
 export const neutral = { pitch: 0, yaw: 0, roll: 0 }
-type Motion = Command & { servo?: ServoState }
+type Motion = Command & { servo?: ServoState; finFlow?: FinFlowMap; finReference?: number }
 
 function same(a: FinAxes, b: FinAxes) {
   return a.pitch === b.pitch && a.yaw === b.yaw && a.roll === b.roll
@@ -46,9 +46,10 @@ export function moveFins(
   // shared step, so combining roll and pitch cannot exceed the rate limit.
   if (same(previous, drive)) return { ...drive, power, servo }
   let travel = 0
-  for (const { fin, angle } of geometry.hinges) {
-    if (!geometry.selected(fin)) continue
-    const delta = finFraction(angle, drive) - finFraction(angle, previous)
+  for (const { fin, angle, key, offset } of geometry.hinges) {
+    if (!geometry.selected(fin) || previous.finFlow?.[key]?.detached) continue
+    const side = finSide(offset, previous.finReference)
+    const delta = finFraction(angle, drive, side) - finFraction(angle, previous, side)
     travel = Math.max(travel, Math.abs(delta) * config.finLimit)
   }
   if (travel <= speed * dt + 1e-12) return { ...drive, power, servo }

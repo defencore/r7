@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import { finAngle, type Command } from '../physics/fins'
-import type { Fins, Rocket } from '../types'
+import { finAngle, finKey, finSide, type Command } from '../physics/fins'
+import { finCenter } from '../physics/inertia'
+import type { Fins, Frame, Rocket } from '../types'
 import { addMesh, cylinder, paint } from './primitives'
 import { bodyPaint } from './paint'
 
@@ -28,7 +29,9 @@ function noseGeometry(shape: string, length: number, radius: number) {
 interface FinHinge {
   pivot: THREE.Group
   id: string
+  key: string
   angle: number
+  offset: number
 }
 const controlSurfaces = new WeakMap<THREE.Group, FinHinge[]>()
 
@@ -39,10 +42,16 @@ export function setDeflections(
   selectedIds: string[],
   command: Command,
   limit: number,
+  flow?: Frame['finFlow'],
+  finReference?: number,
 ) {
-  for (const { pivot, id, angle } of controlSurfaces.get(group) ?? []) {
-    const deflection = selectedIds.includes(id) ? finAngle(angle, command, limit) : 0
-    pivot.rotation.x = THREE.MathUtils.degToRad(deflection)
+  for (const { pivot, id, key, angle, offset } of controlSurfaces.get(group) ?? []) {
+    // Leave the mount on the body. Seeking to an earlier frame restores its blade.
+    pivot.visible = !flow?.[key]?.detached
+    const side = finSide(offset, finReference)
+    const deflection = selectedIds.includes(id) ? finAngle(angle, command, limit, side) : 0
+    // The model's positive radial axis is opposite the v8 control convention.
+    pivot.rotation.x = THREE.MathUtils.degToRad(finReference === undefined ? deflection : -deflection)
   }
 }
 
@@ -70,6 +79,7 @@ function addFins(
   })
   skin.translate(0, 0, -thickness * 0.36)
   const base = new THREE.BoxGeometry(radius * 0.12, chord * 0.86, thickness * 2)
+  const { offset } = finCenter(model, set)
   for (let i = 0; i < set.count; i++) {
     const mount = new THREE.Group()
     // Keep the model's real mounting angle, including zero on cruciform fins.
@@ -82,7 +92,7 @@ function addFins(
     pivot.position.x = radius * 0.975
     addMesh(pivot, skin, accent)
     addMesh(mount, base, metal, radius)
-    if (set.freeform) hinges.push({ pivot, id: set.id, angle })
+    if (set.freeform) hinges.push({ pivot, id: set.id, key: finKey(set.id, i + 1), angle, offset })
   }
 }
 

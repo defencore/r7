@@ -4,6 +4,9 @@ import { LocateFixed } from 'lucide-react'
 import type { Recording } from '../flight/recorder'
 import { chartScale, niceInterval } from '../flight/traces'
 import type { Frame } from '../types'
+import { staticPressureHpa } from '../flight/atmosphere'
+import { cgOffsetMm, recordedRotation } from '../flight/motionReadings'
+import { chartSeries } from '../flight/chartSeries'
 import { DT } from '../physics'
 import { FlightTimeline } from './FlightTimeline'
 import './flightChart.css'
@@ -12,19 +15,48 @@ const metrics = {
   Altitude: { read: (f: Frame) => f.position.y, unit: 'm' },
   Speed: { read: (f: Frame) => f.speed, unit: 'm/s' },
   Airspeed: { read: (f: Frame) => f.airspeed, unit: 'm/s' },
+  Mach: { read: (f: Frame) => f.air?.mach, unit: '' },
   Thrust: { read: (f: Frame) => f.thrust, unit: 'N' },
   Impulse: { read: (f: Frame) => f.impulse, unit: 'N·s' },
   'G-load': { read: (f: Frame) => f.g, unit: 'g' },
   'Lateral g': { read: (f: Frame) => f.lateralG, unit: 'g' },
+  Pressure: {
+    read: (f: Frame, _i: number, run: Recording) =>
+      f.air
+        ? f.air.pressure / 100
+        : run.physicsVersion >= 4
+          ? staticPressureHpa(run.config.siteAltitude + f.position.y)
+          : undefined,
+    unit: 'hPa',
+  },
+  Rotation: {
+    read: (_f: Frame, i: number, run: Recording) =>
+      recordedRotation(run.frames, i, run.config.azimuth).rotationSpeed,
+    unit: '°/s',
+  },
+  'Roll rate': {
+    read: (_f: Frame, i: number, run: Recording) =>
+      recordedRotation(run.frames, i, run.config.azimuth).rollRate,
+    unit: '°/s',
+  },
+  'CG offset': { read: cgOffsetMm, unit: 'mm' },
   'Max fin': { read: (f: Frame) => f.maxFinLoad, unit: 'N' },
 }
 export type Metric = keyof typeof metrics | 'Overview'
 const hints: Partial<Record<Metric, string>> = {
   Overview: 'Altitude, speed and G-load on the same time axis',
+  Altitude: 'Height of the tail relative to the field in current recordings',
+  'G-load': 'Total accelerometer load including support on the launcher',
+  'Lateral g': 'Magnitude perpendicular to the body axis at the start of each interval',
   'Max fin': 'Largest estimated normal force on any single fin',
   Speed: 'Speed relative to the ground, including vertical motion',
   Airspeed: 'Speed relative to the surrounding air',
   Thrust: 'Mean motor thrust over the preceding 0.01 s',
+  Pressure: 'Static air pressure at this height above sea level',
+  Mach: 'Airspeed divided by the local speed of sound. The dashed line marks Mach 1.',
+  'CG offset': 'Distance of the center of mass from the body axis',
+  Rotation: 'Angular speed between consecutive recorded poses, including roll',
+  'Roll rate': 'Signed change in accumulated roll per second. Peak uses the largest magnitude.',
   Impulse: 'Cumulative motor impulse since ignition',
 }
 type Props = {
@@ -36,7 +68,6 @@ type Props = {
 }
 const top = 12,
   bottom = 110,
-  left = 39,
   height = 136
 const trim = (n: number) => +n.toFixed(3)
 const tickLabel = (n: number) =>
@@ -46,7 +77,14 @@ const tickLabel = (n: number) =>
       ? trim(n / 1000) + 'k'
       : +n.toPrecision(3)
 
-function plot(run: Recording, width: number, read: (f: Frame) => number) {
+function plot(
+  run: Recording,
+  width: number,
+  metric: keyof typeof metrics,
+  values: (number | undefined)[],
+) {
+  const pressure = metric === 'Pressure'
+  const left = pressure ? 57 : 39
   const { frames, events } = run
   const last = frames.length - 1
   const duration = frames[last].time
@@ -54,50 +92,43 @@ function plot(run: Recording, width: number, read: (f: Frame) => number) {
   const span = right - left
   const index = (t: number) => Math.max(0, Math.min(last, Math.round(t / DT)))
 
-  // Keep both extrema of each pixel column, in time order. Taking one sample
-  // per column could entirely erase a short acceleration peak at ignition.
-  const samples = [0]
-  const stride = Math.max(1, Math.ceil(last / span))
-  let peakIndex = 0
-  let minimum = Math.min(read(frames[0]), read(frames[last]))
-  for (let i = 1; i < last; i += stride) {
-    let low = i,
-      high = i
-    for (let j = i + 1; j < Math.min(i + stride, last); j++) {
-      if (read(frames[j]) < read(frames[low])) low = j
-      if (read(frames[j]) > read(frames[high])) high = j
-    }
-    if (read(frames[high]) > read(frames[peakIndex])) peakIndex = high
-    minimum = Math.min(minimum, read(frames[low]))
-    if (low === high) samples.push(low)
-    else samples.push(Math.min(low, high), Math.max(low, high))
-  }
-  samples.push(last)
-  if (read(frames[last]) > read(frames[peakIndex])) peakIndex = last
-  const { ticks: yTicks, fraction } = chartScale(minimum, read(frames[peakIndex]))
+  const series = chartSeries(values, span, metric === 'Roll rate')
+  const { ticks: yTicks, fraction } = chartScale(series.minimum, series.maximum, pressure)
   const xStep = Math.max(DT, niceInterval((duration || 1) / Math.floor(span / 50)))
   const xTicks = Array.from({ length: 1 + Math.floor(duration / xStep) }, (_, i) => i * xStep)
   const x = (t: number) => left + (span * t) / (duration || 1)
   const y = (v: number) => bottom - (bottom - top) * fraction(v)
   const point = (t: number) => {
-    const frame = frames[index(t)]
-    const value = read(frame)
-    return { x: x(frame.time), y: y(value), time: frame.time, value }
+    const i = index(t)
+    const time = frames[i].time
+    const value = values[i]
+    return { x: x(time), y: value === undefined ? bottom : y(value), time, value }
   }
-  const line =
-    'M' + samples.map((i) => `${trim(x(frames[i].time))},${trim(y(read(frames[i])))}`).join(' L')
-  const area = line + ` V${y(0)} H${left} Z`
-  const markers = events.map((event) => ({ ...point(event.time), label: event.label }))
-  const peak = point(frames[peakIndex].time)
-  return { x, y, xTicks, yTicks, point, line, area, markers, duration, right, span, peak }
+  const lines = series.segments.map((indices) => {
+    const path = indices.map((i) => trim(x(frames[i].time)) + ',' + trim(y(values[i]!)))
+    // Give an isolated measurement a round point even without a neighbour.
+    const line = 'M' + path.join(' L') + (path.length === 1 ? ' h0' : '')
+    const baseline = pressure ? bottom : y(0)
+    const area = line + ' V' + baseline + ' H' + x(frames[indices[0]].time) + ' Z'
+    return { line, area }
+  })
+  const markers = events
+    .map((event) => ({ ...point(event.time), label: event.label }))
+    .filter((marker) => marker.value !== undefined)
+  const peak = series.peak === undefined ? undefined : point(frames[series.peak].time)
+  return { x, y, xTicks, yTicks, point, lines, markers, duration, left, right, span, peak }
 }
 
 export function FlightChart({ run, time, onSeek, metric, setMetric }: Props) {
+  const extended = run.physicsVersion >= 10
+  const choices = (['Overview', ...Object.keys(metrics)] as Metric[]).filter(
+    (name) => extended || (name !== 'Mach' && name !== 'CG offset'),
+  )
   return (
     <div className="flight-chart">
       <div className="flight-chart-header">
-        <div role="group" aria-label="Flight chart metric">
-          {(['Overview', ...Object.keys(metrics)] as Metric[]).map((name) => (
+        <div role="group" aria-label="Flight chart metric" data-extended={extended}>
+          {choices.map((name) => (
             <button
               key={name}
               type="button"
@@ -138,12 +169,21 @@ function SingleChart({
     return () => observer.disconnect()
   }, [])
   const { read, unit } = metrics[metric]
-  const digits = metric === 'Max fin' ? 3 : 2
-  const graph = useMemo(
-    () => plot(run, width, read),
-    [run, run.frames.length, run.events.length, width, read],
+  const digits = metric === 'Max fin' || metric === 'Mach' || metric === 'CG offset' ? 3 : 2
+  const values = useMemo(
+    () => run.frames.map((frame, i) => read(frame, i, run)),
+    [run, run.frames.length, read],
   )
-  const { x, y, xTicks, yTicks, point, line, area, markers, duration, right, span, peak } = graph
+  const graph = useMemo(
+    () => plot(run, width, metric, values),
+    [run, run.events.length, width, metric, values],
+  )
+  const { x, y, xTicks, yTicks, point, lines, markers, duration, left, right, span, peak } = graph
+  const reading = (value?: number) => {
+    if (value === undefined) return '—'
+    const n = Number(value.toFixed(digits)).toFixed(digits)
+    return metric === 'Mach' ? 'Mach ' + n : n
+  }
   const cursor = point(time)
   const preview = hover === undefined ? undefined : point(hover)
 
@@ -176,21 +216,23 @@ function SingleChart({
       <div className="flight-chart-header">
         <div className="flight-chart-readout">
           <strong>
-            {cursor.value.toFixed(digits)} <span>{unit}</span>
+            {reading(cursor.value)} <span>{unit}</span>
           </strong>
-          <button
-            className="flight-chart-peak"
-            type="button"
-            aria-label="Jump to peak"
-            aria-describedby={peakId}
-            title={`Jump to the highest recorded value at ${peak.time.toFixed(2)} s`}
-            onClick={() => onSeek(peak.time)}
-          >
-            <LocateFixed aria-hidden="true" />
-            <span id={peakId}>
-              Peak {peak.value.toFixed(digits)} {unit} · {peak.time.toFixed(2)} s
-            </span>
-          </button>
+          {peak && (
+            <button
+              className="flight-chart-peak"
+              type="button"
+              aria-label="Jump to peak"
+              aria-describedby={peakId}
+              title={`Jump to the recorded peak at ${peak.time.toFixed(2)} s`}
+              onClick={() => onSeek(peak.time)}
+            >
+              <LocateFixed aria-hidden="true" />
+              <span id={peakId}>
+                Peak {reading(peak.value)} {unit} · {peak.time.toFixed(2)} s
+              </span>
+            </button>
+          )}
         </div>
       </div>
       <div
@@ -203,7 +245,7 @@ function SingleChart({
         aria-valuemin={0}
         aria-valuemax={duration}
         aria-valuenow={cursor.time}
-        aria-valuetext={`${cursor.time.toFixed(2)} s, ${cursor.value.toFixed(digits)} ${unit}`}
+        aria-valuetext={`${cursor.time.toFixed(2)} s, ${reading(cursor.value)} ${unit}`}
         onKeyDown={key}
         onPointerMove={inspect}
         onPointerDown={(e) => {
@@ -223,20 +265,21 @@ function SingleChart({
               <stop offset="100%" stopColor="var(--chart-color)" stopOpacity=".015" />
             </linearGradient>
           </defs>
-          {yTicks.map((n) => (
-            <g key={n}>
-              <line
-                x1={left}
-                x2={right}
-                y1={y(n)}
-                y2={y(n)}
-                stroke={n === 0 ? 'var(--chart-axis)' : 'var(--trace-grid)'}
-              />
-              <text x={left - 8} y={y(n) + 3.5} textAnchor="end">
-                {tickLabel(n)}
-              </text>
-            </g>
-          ))}
+          {peak &&
+            yTicks.map((n) => (
+              <g key={n}>
+                <line
+                  x1={left}
+                  x2={right}
+                  y1={y(n)}
+                  y2={y(n)}
+                  stroke={n === 0 ? 'var(--chart-axis)' : 'var(--trace-grid)'}
+                />
+                <text x={left - 8} y={y(n) + 3.5} textAnchor="end">
+                  {metric === 'Pressure' ? +n.toFixed(2) : tickLabel(n)}
+                </text>
+              </g>
+            ))}
           {xTicks.map((t) => (
             <g key={t}>
               <line
@@ -252,14 +295,34 @@ function SingleChart({
               </text>
             </g>
           ))}
-          <path d={area} fill={`url(#${gradient})`} />
-          <path
-            d={line}
-            fill="none"
-            stroke="var(--chart-color)"
-            strokeWidth={2}
-            strokeLinejoin="round"
-          />
+          {!peak && (
+            <text textAnchor="middle" x={width / 2} y={60}>
+              {metric === 'Pressure' ? 'No reference pressure' : 'Need two recorded poses'}
+            </text>
+          )}
+          {lines.map(({ line, area }, i) => (
+            <g key={i}>
+              <path d={area} fill={`url(#${gradient})`} />
+              <path
+                d={line}
+                fill="none"
+                stroke="var(--chart-color)"
+                strokeWidth={2}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+            </g>
+          ))}
+          {metric === 'Mach' && y(1) >= top && (
+            <line
+              x1={left}
+              x2={right}
+              y1={y(1)}
+              y2={y(1)}
+              stroke="var(--trace-label, #718198)"
+              strokeDasharray="5 4"
+            />
+          )}
           {markers.map((event, i) => (
             <circle
               key={i}
@@ -279,15 +342,17 @@ function SingleChart({
             stroke="var(--trace-cursor, #30435b)"
             strokeDasharray="3 2"
           />
-          <circle
-            cx={cursor.x}
-            cy={cursor.y}
-            r={4.75}
-            fill="var(--chart-color)"
-            stroke="var(--panel, white)"
-            strokeWidth={2}
-          />
-          {preview && (
+          {cursor.value !== undefined && (
+            <circle
+              cx={cursor.x}
+              cy={cursor.y}
+              r={4.75}
+              fill="var(--chart-color)"
+              stroke="var(--panel, white)"
+              strokeWidth={2}
+            />
+          )}
+          {preview?.value !== undefined && (
             <circle
               cx={preview.x}
               cy={preview.y}
@@ -311,7 +376,7 @@ function SingleChart({
               .map((m) => (
                 <b key={m.label}>{m.label}</b>
               ))}
-            {preview.time.toFixed(2)} s · {preview.value.toFixed(digits)} {unit}
+            {preview.time.toFixed(2)} s · {reading(preview.value)} {unit}
           </div>
         )}
       </div>

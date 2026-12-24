@@ -31,6 +31,12 @@
 :root[data-theme='dark'] .flight-chart-plot[data-metric='G-load'] {
   --chart-color: var(--trace-g);
 }
+.flight-chart-plot[data-metric='Pressure'] {
+  --chart-color: var(--trace-altitude, #1871b6);
+}
+.flight-chart-plot[data-metric='Rotation'] {
+  --chart-color: var(--trace-speed, #087a64);
+}
 .flight-chart-header {
   display: flex;
   align-items: center;
@@ -42,7 +48,7 @@
 .flight-chart-header [role='group'] {
   display: grid;
   width: 100%;
-  grid-template-columns: repeat(9, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   padding: 2px;
   background: var(--chart-toolbar);
   border-radius: 7px;
@@ -97,7 +103,17 @@
   width: 14px;
   height: 14px;
 }
-@container (max-width: 570px) {
+@container (min-width: 534px) {
+  .flight-chart-header [data-extended='true'] {
+    grid-template-columns: repeat(7, 1fr);
+  }
+}
+@container (max-width: 445px) {
+  .flight-chart-header [role='group'] {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+@container (max-width: 320px) {
   .flight-chart-header [role='group'] {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -138,4 +154,66 @@
 .flight-chart-tip b {
   display: block;
   font-weight: 600;
+}
+
+.sampleReadings {
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.sampleReadings dl {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 0;
+}
+.sampleReadings dt,
+.sampleReadings p,
+.rotationReadings p,
+.rotationReadings span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.sampleReadings dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.sampleReadings p,
+.rotationReadings p {
+  margin: 9px 0 0;
+  line-height: 1.45;
+}
+.rotationReadings {
+  margin: 16px 0;
+}
+.rotationReadings caption {
+  text-align: left;
+  line-height: 1.6;
+}
+.rotationReadings caption strong {
+  margin-right: 12px;
+  font-size: 14px;
+}
+.rotationReadings th[scope='row'] {
+  color: var(--ink);
+}
+.rotationReadings td {
+  white-space: nowrap;
+}
+@media (max-width: 645px) {
+  .sampleReadings dl {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .rotationReadings th,
+  .rotationReadings td {
+    font-size: 11.5px;
+    padding: 6px 3px;
+  }
+  .rotationReadings caption span {
+    display: block;
+  }
 }

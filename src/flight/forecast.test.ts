@@ -298,6 +298,33 @@ test('lead markers account for acceleration from rest and stop at the first para
   assert.equal(targetReadings(rec)[0].lead, null)
 })
 
+test('a torn canopy restarts free-flight predictions without stale deployment data', () => {
+  const config = defaults()
+  const rec = new Recorder(
+    {
+      ...config,
+      launcher: 'air',
+      airAltitude: 500,
+      airSpeed: 150,
+      elevation: 0,
+      windSpeed: 0,
+      recovery: 'single',
+      main: { ...config.main, trigger: 'timer', time: 0.01 },
+    },
+    [{ ...drift, east: 200, north: 0, altitude: 500, speed: 0 }],
+  )
+  assert.equal(targetReadings(rec)[0].lead, null)
+  rec.toggle()
+  rec.tick(0.3)
+  assert.ok(rec.frame.mainTorn)
+  const prediction = targetReadings(rec)[0].lead
+  assert.ok(prediction)
+  rec.seek(0.01)
+  assert.equal(targetReadings(rec)[0].lead, null)
+  rec.seek(0.3)
+  assert.deepEqual(targetReadings(rec)[0].lead, prediction)
+})
+
 test('readings distinguish a closest point now from unavailable times and extend with the forecast', () => {
   const behind = flight({ ...drift, east: -125, speed: 0, altitude: 30 })
   assert.equal(targetReadings(behind)[0].closestSeconds, 0)

@@ -56,7 +56,8 @@ export function FlightTimeline({ run, time, seek, detailed }: Props) {
     () => plot(frames, width, showAltitude),
     [frames, last, width, showAltitude],
   )
-  const ticks = width > 520 ? 6 : width > 245 ? 4 : 2
+  const tickLimit = width > 520 ? 6 : width > 245 ? 4 : 2
+  const ticks = end ? Math.min(tickLimit, last) : tickLimit
   const preview = !end || hover === undefined ? undefined : frames[Math.round(hover * last)]
   const describe = (frame: Frame) =>
     series.map((s) => s.name + ' ' + s.read(frame).toFixed(2) + ' ' + s.unit).join(', ')

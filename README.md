@@ -33,7 +33,9 @@ Use Node 24 and npm. Run `npm ci`, then `npm run dev -- --host 127.0.0.1 --port 
 | C | Cycle through cameras |
 | R | Reset the current flight and retain setup |
 
-The **FPV** window shows a live view from the nose, including lead diamonds. Its center dot follows the rocket’s direction while you orbit or zoom the main camera. The pitch scale rotates with the horizon. The gold line marks 0° and a gold arrow points toward the horizon when it leaves the scale. At exactly vertical pitch the horizon has no unique direction. The readouts show heading (HDG), pitch (PIT) and roll (ROL), plus altitude (ALT) and speed (SPD) when space allows. Use the diagonal arrows to switch between two window sizes. Click the picture to collapse it and the FPV button to reopen it at the same size. The locked Nose camera hides the duplicate view.
+The launch guide, flight path, FPV window, prediction layers, windsock and field map start off. Use **Settings** to enable individual aids and the **Field map** button to show the map. **Restore defaults** turns all of them off again.
+
+The **FPV** window shows a live view from the nose, including lead diamonds when enabled. Its center dot follows the rocket’s direction while you orbit or zoom the main camera. The pitch scale rotates with the horizon. The gold line marks 0° and a gold arrow points toward the horizon when it leaves the scale. At exactly vertical pitch the horizon has no unique direction. The readouts show heading (HDG), pitch (PIT) and roll (ROL), plus altitude (ALT) and speed (SPD) when space allows. Use the diagonal arrows to switch between two window sizes. Click the picture to collapse it and the FPV button to reopen it at the same size. The locked Nose camera hides the duplicate view.
 
 The attitude indicator uses the recorded rocket attitude in every view. It projects world up and down onto the plane perpendicular to the airframe, as seen from the tail. Zero roll starts with UP at the top. A nearly vertical rocket shows a single direction. Orbiting the camera leaves the reading unchanged. A fresh launch centers the onboard cameras and corrects an inverted or end-on external view. Replay keeps the chosen camera angle. Reloading relocks the onboard view. Each flight sample stores a reference axis carried forward with the rocket to prevent unintended camera roll. Older recordings retain their original steering calculations. New runs limit changes in nose direction to 180° per simulated second, including during parachute opening.
 
@@ -57,7 +59,7 @@ Select **Guidance → Manual** and use the selector on the fin panel to switch m
 
 ### Predicted paths
 
-Open **Predicted paths** above the map button or use **Settings**. The three layers work independently in the scene and on the map. Lead points start on and the two path layers start off. The browser remembers your choices. Select the **Trajectory** camera for an overview.
+Open **Predicted paths** above the map button or use **Settings**. The three layers work independently in the scene and on the map. All three start off. The browser remembers your choices. Select the **Trajectory** camera for an overview.
 
 - **Rocket forecast** draws a cyan dashed line from the current flight sample. It follows the current stick command or held attitude, automatic waypoints, wind, servo response and recovery settings. Changing a command updates the forecast even while paused. Long forecasts extend over several frames until touchdown or the ten-minute simulation limit.
 - **Balloon paths** draws gold dashes and arrows along the next 15 seconds of each moving balloon’s path. The preview follows simulated drift as well as steady motion. A popped balloon’s path returns when you rewind before contact.
@@ -115,23 +117,82 @@ The integrator uses the area under the piecewise linear thrust curve. The mean f
 | `motor_total_impulse_N_s` | Integral over the entire motor curve, even for a partial flight |
 | `mass_kg` and `load_mass_kg` | Mass at the end of the interval and effective mass used for acceleration |
 | `site_altitude_m`, `altitude_asl_m`, `ground_enabled` | Field elevation, tail height above sea level and whether the field surface is present |
+| `cg_from_nose_m` | Center of mass in meters aft of the nose. The new dynamics fields are empty on pre-v6 recordings. |
+| `inertia_<axis>_kg_m2`, `torque_<axis>_N_m` | Diagonal inertia and net moment about the center of mass for pitch, yaw and roll. |
+| `body_<axis>_rate_rad_s`, `body_<axis>_accel_rad_s2` | Simulated body rates and accelerations in radians per second and radians per second squared. |
+| `static_pressure_Pa` | Static pressure at the selected sample. Earlier recordings omit unavailable reference values. |
+| `cg_right_m`, `cg_down_m` | Signed transverse center of mass in the banked body frame. These and the next three rows are present from v10. |
+| `inertia_pitch_yaw_kg_m2`, `inertia_pitch_roll_kg_m2`, `inertia_yaw_roll_kg_m2` | Signed off-diagonal entries of the symmetric inertia matrix. |
+| `air_temperature_K`, `air_density_kg_m3`, `sound_speed_m_s` | Dry-air conditions at the sample altitude. |
+| `mach`, `dynamic_pressure_Pa`, `drag_factor` | Airspeed divided by the local speed of sound, dynamic pressure and drag multiplier at this sample. |
+| `rotation_speed_deg_s`, `roll_rate_deg_s` | Angular speed of the recorded pose and signed roll rate, in degrees per second. Both are empty for the first sample. |
+| `roll_accel_deg_s2` | Change in roll rate per second, in degrees per second squared. Empty for the first two samples. |
 | `site_latitude_deg` and `site_longitude_deg` | Launch coordinates in signed decimal degrees. For older recordings these are derived from the original field offsets relative to the default coordinates. |
 | `speed_m_s` and `airspeed_m_s` | Ground-relative and air-relative speed |
+| `specific_g`, `axial_g`, `lateral_g` | Total accelerometer reading, signed axial component and transverse magnitude. Axes use the direction at the start of the interval. The `direction_*` columns record the end of the interval. |
 | `servo_model`, `servo_speed_deg_s`, `command_delay_ms` | Response mode, travel speed (empty for Instant) and active command delay |
 | `pitch_requested`, `yaw_requested`, `roll_requested` | Mixed commands as fractions of the configured limit, from −1 to 1 |
 | `pitch`, `yaw`, `roll` | Applied fractions after the servo response |
+| `canopy_load_N`, `drogue_torn`, `main_torn` | Mean canopy tension in the interval and persistent tear flags. Flow and tear fields are empty before physics v7. |
+| `<fin> stalled`, `<fin> detached`, `<fin> efficiency` | Per-blade state and remaining effectiveness from 0 to 1 at the end of the interval |
 | `manual_mode` and `angle_step_arcmin` | Manual mode (fins or angle) and selected angular step in arcminutes |
 | `target_pitch_deg`, `target_heading_deg`, `target_roll_deg` | Requested attitude in Angle hold. A vertical target has a blank heading. |
 
 ## Reading loads
 
+The first sample is a reference. The launcher supports the vehicle at 1 g. An air release starts at 0 g because no force interval has elapsed yet. This also applies to an air release with initial speed. The first calculated reading at 0.01 s includes the effects of drag and thrust over that interval.
+
 The small **Max fin** and **Lateral** dials show the highest absolute force on any active fin and lateral g. Both retain their own peaks up to the replay cursor. For each axis the white bar and percentage show the applied command. The orange tick marks the requested command. Select the dials to see each active fin’s signed normal force and angle. Orange highlights the fins carrying the highest absolute load at that moment.
 
 **Flight log → Fin loads** shows signed angles, estimated normal forces and each fin’s highest absolute force. Select the peak or its timestamp to inspect that sample. **View in simulator** moves the replay cursor there. The charts use recorded samples at 0.01 s intervals, independently of playback speed.
 
+Since physics v7, **Flight log → Events** records when each active fin stalls, recovers or detaches. The local flow angle depends on wind, airframe motion, rotation and the achieved deflection. In the simulation, separation starts at 22° and clears below 16°. A stalled blade produces less steering force and more drag. The pad, guide and zero-Cd reference model bypass these effects.
+
+Since physics v8, the simulator checks bending separately at each root using the local air load and distance from the root to the blade centroid. The pitch and yaw commands reverse between fore and aft fins, while roll acts in the same direction. The center of mass at launch fixes this assignment for the entire flight. Small rounding errors in the imported outline are allowed when identifying the root endpoints.
+
+During overload, **Flight log → Fin loads** shows the estimated root moment and its limit in N·m. This includes local airflow even when the steering force is zero. Each 0.01 s interval adds the fractional excess over the limit times its duration. Unloading to or below the limit or reversing the load clears the accumulated excess. Detachment occurs when this integral reaches 0.01 s. In this model a sustained 25% excess takes four intervals, while a 100% excess takes one. The next interval excludes the lost blade’s mass, drag and control force. The other blades keep their original indices and can produce an unbalanced moment. The load at the instant of loss remains in the log.
+
+Since physics v9, steering and passive stability depend on the orientation of the blades that still carry load. The simulator combines their forces before applying the turn limit. Losing a pair can leave one axis unstable, even after the controls return to neutral. Uneven losses can also produce roll in a crosswind. Near stall, effectiveness changes progressively and the drag increase depends on the flow across each blade.
+
+Automatic apogee and descending-altitude triggers wait for burnout in new flights. If the vehicle is already descending at burnout, the apogee trigger fires then. The peak altitude readout still tracks the highest sample. Manual and timer triggers remain independent.
+
+A parachute takes 0.4 s to fill. **Flight log → Flight data → Canopy load** shows the modeled tension, including the last loaded interval if the canopy tears. A torn canopy stops slowing the vehicle and cannot reopen. After a drogue tears, the main is still available. Deploying the main retires the drogue.
+
+Flow, strength and transient response parameters are illustrative. The files supply no measured lift curves or attachment and fabric ratings. The simulation assumes 12 N·m per meter of fin root and breaking loads of 140 N per meter of main diameter and 280 N per meter of drogue diameter. Recordings from v2 through v9 keep their original behavior, including immediate detachment above the limit in v7. Choose **New flight** to use v10.
+
 - **G-load** is the magnitude of velocity change per second minus the gravity vector, divided by 9.80665 m/s². The stationary pad reads 1 g and drag-free, unpowered flight reads 0 g. **Axial** is signed along the thrust axis at the start of the interval, positive toward the nose. **Lateral** is the magnitude perpendicular to that axis. A tilted guide can register lateral support before a turn.
-- **Normal** estimates the steering force perpendicular to each fin, signed in its local direction. The model distributes the transverse steering force by planform area, mounting angle and mixed deflection. For evenly spaced sets of three or more fins, the projected components sum to the simulated turn force. A single fin or opposite pair only represents one axis of the simplified steering model. Roll assumes opposing loads with a linear response. The simulation prescribes roll rate and does not resolve hinge torque, structural stress or actuator inertia. Neutral fins can still carry attachment loads.
-- **Attachment force** is the magnitude of the estimated load an assembly transfers after accounting for direct forces. The calculation uses the same thrust axis, mean mass and canopy opening as the integrator. Drag is shared by fin area and exposed body length. CSV export includes the shared body load, estimated attachment forces, signed per-fin angles and normal forces, axial g, lateral g and the maximum absolute fin force at each sample.
+- **Normal** estimates the steering force perpendicular to each fin, signed in its local direction. The model distributes the transverse steering force by planform area, mounting angle and mixed deflection. For evenly spaced sets of three or more fins, the projected components sum to the simulated turn force. A single fin or opposite pair only represents one axis of the simplified steering model. Roll assumes opposing loads with a linear response. The simulated body torque is separate from individual hinge torque. The model omits hinge torque, structural stress and actuator inertia. Neutral fins can still carry attachment loads.
+- **Attachment force** is the magnitude of the estimated load an assembly transfers after accounting for direct forces. The calculation uses the same thrust axis, mean mass and canopy opening as the integrator. Each fin set carries its own share of the steering force based on its working blades. Drag is shared by fin area and exposed body length. CSV export includes the shared body load, estimated attachment forces, signed per-fin angles and normal forces, axial g, lateral g and the maximum absolute fin force at each sample.
+
+In **Flight log → Component loads**, select a peak to move the cursor to the first time that component reached its highest estimated attachment force. Peaks cover the whole recording, including the initial support load on the launcher. The component numbers match the CSV columns.
+
+When fin sets share a name, R7 adds numbers to distinguish them in setup, live readings, the flight log and CSV. All modeled canopy drag goes to the first parachute component. If a design has no such component, canopy drag still affects the flight without a separate attachment reading.
+
+### Air and altitude
+
+In **Flight log → Flight data**, select **Mach** to compare airspeed with the local speed of sound. A dashed line marks Mach 1 when it falls within the chart range. **Pressure** displays static pressure in hPa. The readings also include temperature, density, dynamic pressure in Pa and the multiplier applied to the airframe’s low-speed drag coefficient.
+
+Physics v10 uses a single dry-air profile for flight and telemetry. Pressure and temperature follow the lower layers of the [U.S. Standard Atmosphere, 1976](https://ntrs.nasa.gov/citations/19770009539) from −1,000 through 20,000 m above sea level. The simulator holds conditions fixed below the lower boundary and extrapolates the last isothermal layer above the upper boundary. It derives density from pressure and temperature and the [local speed of sound](https://www.grc.nasa.gov/www/k-12/VirtualAero/BottleRocket/airplane/sound.html) from temperature. Wind is uniform. Earlier flights retain their exponential density calculation.
+
+A smooth, illustrative [wave drag](https://ntrs.nasa.gov/citations/20230002822) contribution raises the airframe drag coefficient through the transonic region and diminishes at higher Mach numbers. A separate smooth curve adjusts the response of fins to compressible flow. These curves are generic because the model files lack measured Mach sweeps. The canopy uses its own drag area. At each step the integrator samples the air at the beginning of the interval and solves drag implicitly with the updated air-relative speed. The log reports air conditions at the cursor, while forces describe the preceding interval.
+
+### Rotational dynamics
+
+Since physics v6, each frame carries angular velocity. During each 0.01 s interval, the simulator uses the same mean mass for rotation and translation. It estimates the center of mass and inertia from the components and the remaining motor mass. The dry masses are scaled to the specified dry mass. The approximation uses thin body tubes, a conical nose shell, uniform fin planforms, cylindrical internal parts and an aft cylindrical motor. The parallel-axis theorem accounts for each component’s distance from the common center of mass. Recordings through v9 average pitch and yaw inertia around the long axis.
+
+From v10, **CG offset** shows the distance from the body axis in millimeters. **Rotational dynamics** shows the direction, axial position and 3×3 inertia tensor. Each surviving blade contributes at its original angle, including the covariance of its outline. Losing a blade shifts the center of mass and changes the force arms on the next interval. Losing an opposite pair may leave the center on the axis while changing pitch and yaw inertia by different amounts. The sampled tensor uses the mean mass for that interval. Blade masses are fixed in their neutral geometry.
+
+The fin model retains its effective steering force at the center of mass. It also applies a couple from the estimated normal loads at the fin centroids. Fore and aft controls are assumed to act in opposite directions for a common nose command. The model adds a passive fin moment from crossflow, drag at the drag-area centroid and canopy tension at the nose. Uniform gravity acts through the center of mass. When the mass center moves off the motor axis, thrust produces a moment. Aerodynamic slopes and damping are illustrative. A launcher locks the attitude until release.
+
+The rotational step solves Euler’s rigid-body equations with gyroscopic coupling among pitch, yaw and roll. The symmetric case uses a reduced solve. Damping and the change in restoring moment are handled implicitly. Propellant leaves with its local spin. Average rates turn the nose and update bank. The new direction sets the thrust axis for the next step. Rotation continues after the controls center. For animation stability the simulator limits nose motion to 180°/s and spin to five turns per second. The reported net torque includes these constraints.
+
+**Flight log → Flight data → Rotational dynamics** shows the center of mass, net torque, inertia, final angular velocity and mean angular acceleration for each interval. Positive pitch moves the nose down, positive yaw moves it right and positive roll is clockwise from the tail. Recordings made with versions 2 through 5 still run their original equations. Start a new flight to use the new model.
+
+### Recorded rotation
+
+**Rotation** shows the angular speed of the displayed vehicle, including roll, using the shortest change in orientation between consecutive samples. **Roll rate** uses the signed change in accumulated roll, positive clockwise as seen from the tail. Its peak retains the sign of the largest magnitude. **Flight data** also shows roll acceleration, calculated from the last two interval rates using the time between their midpoints.
+
+Each reading appears at the end of the most recent interval. A dash indicates insufficient samples. These measured rates cover an interval. The simulated body rates in Rotational dynamics describe its endpoint and can differ during rapid changes.
 
 ## Structure
 
@@ -149,9 +210,9 @@ Run `node --experimental-strip-types src/data/export-examples.mjs` to update the
 
 ## Scope
 
-This is a simplified single-vehicle, single-motor simulation. It interpolates motor impulse, estimates propellant consumption, integrates gravity and air-relative drag, and approximates fin steering and canopy opening. Rocket geometry, air density and mass affect the flight. Unspecified component masses are estimated. Complex assemblies and stages stay together. The renderer simplifies tube profiles. Balloons pop in a burst of confetti on contact. Detection uses the swept rocket body and a simplified envelope, burner and basket. It omits fin tips, fabric ridges and thin ropes. Contact is a visual game event and leaves the recorded motion of the rocket unchanged.
+This is a simplified single-vehicle, single-motor simulation. It interpolates motor impulse, estimates propellant consumption, integrates gravity and air-relative drag, and approximates fin steering and canopy opening. Rocket geometry, air density and mass affect the flight. Unspecified component masses are estimated. Apart from individual control fins and canopy loss, assemblies and stages stay together. Detached parts have no separate trajectories. The renderer simplifies tube profiles. Balloons pop in a burst of confetti on contact. Detection uses the swept rocket body and a simplified envelope, burner and basket. It omits fin tips, fabric ridges and thin ropes. Contact is a visual game event and leaves the recorded motion of the rocket unchanged.
 
-The simulation omits full rotational inertia, structural flex, changing wind layers, staging, compressibility and impact dynamics. Components share the airframe's translational g-load. Attachment forces are estimates. The touchdown sample keeps the last approach velocity. Flight duration is capped at ten simulated minutes. Export a CSV for a permanent record. Do not use these predictions to validate a real flight.
+The simulation omits resolved shock waves, heating, structural flex, changing wind layers, staging and impact dynamics. Components share the airframe's translational g-load. Attachment forces are estimates. The touchdown sample keeps the last approach velocity. Flight duration is capped at ten simulated minutes. Export a CSV for a permanent record. Do not use these predictions to validate a real flight.
 
 ## GitHub Pages
 

@@ -32,15 +32,15 @@ export const defaultView: View = {
   freeLook: false,
   lookX: 0,
   lookY: 0,
-  showMap: true,
-  showFirstPerson: true,
+  showMap: false,
+  showFirstPerson: false,
   largeFirstPerson: false,
-  showGuide: true,
-  showTrail: true,
+  showGuide: false,
+  showTrail: false,
   showPrediction: false,
   showTargetPaths: false,
-  showLeadPoints: true,
-  showWind: true,
+  showLeadPoints: false,
+  showWind: false,
 }
 // Restore known settings only. A saved free-look offset must never rotate a
 // newly mounted camera, including sessions from before the camera lock.

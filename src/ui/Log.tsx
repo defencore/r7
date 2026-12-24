@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ChartNoAxesCombined, Download, ListOrdered } from 'lucide-react'
-import { DT, loads } from '../physics'
+import { DT } from '../physics'
 import { motorProfile } from '../physics/motor'
 import { airframe } from '../physics/airframe'
 import { angleReadings } from '../physics/angles'
@@ -11,7 +11,10 @@ import type { Recorder, Recording } from '../flight/recorder'
 import type { Frame } from '../types'
 import { Dialog, Select } from './Fields'
 import { FlightChart, type Metric } from './FlightChart'
-import { angleRows, FinLog, LoadSummary } from './FinLoads'
+import { angleRows, FinLog } from './FinLoads'
+import { ComponentLoads } from './ComponentLoads'
+import { pressureLabel } from '../flight/atmosphere'
+import { cgOffsetMm, recordedRotation } from '../flight/motionReadings'
 import './servo.css'
 
 function AttitudeReadings({ sample }: { sample: Frame }) {
@@ -87,6 +90,149 @@ function ServoReadings({ run, sample }: { run: Recording; sample?: Frame }) {
   )
 }
 
+function SampleReadings({ run, sample }: { run: Recording; sample: Frame }) {
+  const { config, frames } = run
+  const rotation = recordedRotation(frames, Math.round(sample.time / DT), config.azimuth)
+  const { air } = sample
+  const rate = (n: number | undefined, unit: string) =>
+    n === undefined ? '—' : Number(n.toFixed(2)).toFixed(2) + ' ' + unit
+  const readings = air
+    ? [
+        ['Static pressure', (air.pressure / 100).toFixed(2) + ' hPa'],
+        ['Dynamic pressure', air.dynamicPressure.toFixed(1) + ' Pa'],
+        ['Mach', air.mach.toFixed(3)],
+        ['Drag factor', air.dragFactor.toFixed(3) + '×'],
+        ['Temperature', air.temperature.toFixed(2) + ' K'],
+        ['Air density', air.density.toPrecision(4) + ' kg/m³'],
+        ['Speed of sound', air.soundSpeed.toFixed(2) + ' m/s'],
+        ['Airspeed', sample.airspeed.toFixed(2) + ' m/s'],
+      ]
+    : [
+        [
+          'Static pressure',
+          run.physicsVersion >= 4
+            ? pressureLabel(config.siteAltitude + sample.position.y)
+            : 'No ASL data',
+        ],
+      ]
+  readings.push(
+    ['Angular speed', rate(rotation.rotationSpeed, '°/s')],
+    ['Roll rate', rate(rotation.rollRate, '°/s')],
+    ['Roll acceleration', rate(rotation.rollAcceleration, '°/s²')],
+  )
+  const shift = cgOffsetMm(sample)
+  if (shift !== undefined) readings.push(['CG offset', rotationValue(shift) + ' mm'])
+  return (
+    <section className="sampleReadings" aria-label="Atmosphere and recorded rotation">
+      <dl>
+        {readings.map(([name, reading]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{reading}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>
+        {air
+          ? 'Mach compares airspeed to the local speed of sound. The drag factor scales low-speed drag.'
+          : 'Standard atmosphere at the selected height.'}{' '}
+        Rotation is measured between recorded poses. Rates need two samples and acceleration needs three.
+      </p>
+    </section>
+  )
+}
+
+// Preserve small moments and inertias while keeping each axis legible on narrow screens.
+function rotationValue(n: number) {
+  if (!Number.isFinite(n)) return '—'
+  if (Math.abs(n) < 1e-12) return '0'
+  if (Math.abs(n) < 0.001 || Math.abs(n) >= 100000) return n.toExponential(2)
+  return String(Number(n.toPrecision(4)))
+}
+
+function RotationReadings({ sample }: { sample: Frame }) {
+  const { rotation } = sample
+  if (!rotation) return null
+  const degrees = 180 / Math.PI
+  const { offset, products, inertia } = rotation
+  const shift = []
+  if (offset?.right)
+    shift.push(
+      rotationValue(Math.abs(offset.right) * 1000) + (offset.right > 0 ? ' mm right' : ' mm left'),
+    )
+  if (offset?.down)
+    shift.push(rotationValue(Math.abs(offset.down) * 1000) + (offset.down > 0 ? ' mm down' : ' mm up'))
+  const tensor =
+    products &&
+    ([
+      ['Pitch', inertia.pitch, products.pitchYaw, products.pitchRoll],
+      ['Yaw', products.pitchYaw, inertia.yaw, products.yawRoll],
+      ['Roll', products.pitchRoll, products.yawRoll, inertia.roll],
+    ] as const)
+  const rows = [
+    ['Net torque', 'N·m', rotation.torque, 1],
+    ...(tensor ? [] : [['Inertia', 'kg·m²', inertia, 1] as const]),
+    ['Rate', '°/s', rotation.rate, degrees],
+    ['Acceleration', '°/s²', rotation.acceleration, degrees],
+  ] as const
+  return (
+    <section className="rotationReadings">
+      <table aria-label="Rotational dynamics">
+        <caption>
+          <strong>Rotational dynamics</strong>
+          <span>
+            Center of mass {rotationValue(rotation.center)} m from the nose
+            {offset && ' · ' + (shift.join(' · ') || 'on axis')}
+          </span>
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Body axes</th>
+            <th scope="col">Pitch</th>
+            <th scope="col">Yaw</th>
+            <th scope="col">Roll</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, unit, values, factor]) => (
+            <tr key={name}>
+              <th scope="row">
+                {name} <span>{unit}</span>
+              </th>
+              {(['pitch', 'yaw', 'roll'] as const).map((axis) => (
+                <td key={axis}>{rotationValue(values[axis] * factor)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        {tensor && (
+          <tbody>
+            <tr>
+              <th scope="rowgroup" colSpan={4}>
+                Inertia tensor <span>kg·m²</span>
+              </th>
+            </tr>
+            {tensor.map(([axis, pitch, yaw, roll]) => (
+              <tr key={axis}>
+                <th scope="row">{axis}</th>
+                <td>{rotationValue(pitch)}</td>
+                <td>{rotationValue(yaw)}</td>
+                <td>{rotationValue(roll)}</td>
+              </tr>
+            ))}
+          </tbody>
+        )}
+      </table>
+      <p>
+        Rates are sampled at the end of each step. Inertia uses the step’s mean mass.{' '}
+        {tensor && 'A detached fin leaves the mass calculation on the next step. '}Acceleration is
+        averaged over the step. Positive pitch tilts the nose down, positive yaw turns it right and
+        positive roll is clockwise as seen from the tail.
+      </p>
+    </section>
+  )
+}
+
 function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
   const { config, frames } = run
   const { motor, rocket } = config
@@ -152,11 +298,20 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
               {config.siteAltitude} m ASL · {config.ground ? 'Ground on' : 'Ground off'}
             </td>
           </tr>
+          {run.physicsVersion >= 4 && (
+            <tr>
+              <td>Altitude at {clock(sample.time)}</td>
+              <td>
+                {sample.position.y.toFixed(2)} m relative to field ·{' '}
+                {(sample.position.y + config.siteAltitude).toFixed(2)} m ASL
+              </td>
+            </tr>
+          )}
           {config.launcher === 'air' && (
             <tr>
               <td>Air release</td>
               <td>
-                {config.airAltitude} m · {config.airSpeed} m/s
+                {config.airAltitude} m above field · {config.airSpeed} m/s
               </td>
             </tr>
           )}
@@ -167,7 +322,10 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
             </td>
           </tr>
           <tr>
-            <td>Body + fins Cd ({rocket.cd === undefined ? 'estimated' : 'override'})</td>
+            <td>
+              {sample.air ? 'Low-speed body + fins' : 'Body + fins'} Cd (
+              {rocket.cd === undefined ? 'estimated' : 'override'})
+            </td>
             <td>{cd.toFixed(3)}</td>
           </tr>
         </tbody>
@@ -176,13 +334,14 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
         At {clock(sample.time)}, curve thrust is {profile.thrustAt(sample.time).toFixed(2)} N. The thrust
         chart shows the mean over each 0.01 s interval. Speed is relative to the ground. Airspeed
         includes the effect of wind. G-load is the modeled accelerometer reading.
+        {config.launcher === 'air' && ' The initial 0 g is a reference before the first interval.'}
       </p>
     </>
   )
 }
 
 function download(run: Recording) {
-  const url = URL.createObjectURL(flightCsv(run.config, run.frames))
+  const url = URL.createObjectURL(flightCsv(run.config, run.frames, run.physicsVersion))
   const el = document.createElement('a')
   el.href = url
   el.download = 'R7-flight-' + run.id + '.csv'
@@ -220,6 +379,8 @@ export function Log({ rec, close, update }: { rec: Recorder; close: () => void; 
               change={(id) => {
                 const recording = choices.find((r) => r.id === Number(id))!
                 setRun(recording)
+                if (recording.physicsVersion < 10 && (metric === 'Mach' || metric === 'CG offset'))
+                  setMetric('Overview')
                 setTime(recording.frames.at(-1)!.time)
               }}
               options={choices.map((r) => [
@@ -240,7 +401,19 @@ export function Log({ rec, close, update }: { rec: Recorder; close: () => void; 
             setMetric={(next) => {
               setMetric(next)
               if (next === 'Max fin') setTab('Fin loads')
-              if (['Thrust', 'Impulse', 'Airspeed'].includes(next)) setTab('Flight data')
+              if (
+                [
+                  'Thrust',
+                  'Impulse',
+                  'Airspeed',
+                  'Pressure',
+                  'Mach',
+                  'CG offset',
+                  'Rotation',
+                  'Roll rate',
+                ].includes(next)
+              )
+                setTab('Flight data')
             }}
           />
           <div className="row logCursor">
@@ -293,34 +466,11 @@ export function Log({ rec, close, update }: { rec: Recorder; close: () => void; 
               <FinLog run={run} frame={sample} seek={setTime} />
             </>
           ) : tab === 'Component loads' ? (
-            <>
-              <LoadSummary frame={sample} />
-              <table>
-                <thead>
-                  <tr>
-                    <th>Component</th>
-                    <th>Body g</th>
-                    <th>Attachment force</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loads(run.config, sample).map((part, i) => (
-                    <tr key={i}>
-                      <td>{part.name}</td>
-                      <td>{part.g.toFixed(2)} g</td>
-                      <td>{part.force.toFixed(3)} N</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="note">
-                Body g is shared by all parts. Attachment force estimates the net load transferred by
-                each component. See Fin loads for individual control surfaces. Bending, vibration and
-                impact forces are excluded.
-              </p>
-            </>
+            <ComponentLoads run={run} sample={sample} seek={setTime} />
           ) : (
             <>
+              <SampleReadings run={run} sample={sample} />
+              <RotationReadings sample={sample} />
               <MotorReadings run={run} sample={sample} />
               <AttitudeReadings sample={sample} />
               <ServoReadings run={run} sample={sample} />
@@ -345,6 +495,9 @@ export function Log({ rec, close, update }: { rec: Recorder; close: () => void; 
                     ['Axial load', sample.axialG, 'g'],
                     ['Lateral load', sample.lateralG, 'g'],
                     ['Max fin load', sample.maxFinLoad, 'N'],
+                    ...(sample.canopyLoad === undefined
+                      ? []
+                      : [['Canopy load', sample.canopyLoad, 'N']]),
                     [sample.aim ? 'Accumulated roll' : 'Roll angle', sample.bank, '°'],
                     ['Fin limit', run.config.finLimit, '°'],
                     ['Fin input level', sample.power * 100, '%'],

@@ -57,6 +57,17 @@ export interface Servo {
   delayMs: number // command latency, sampled in 10 ms increments
 }
 export type FinAxes = Pick<Input, 'pitch' | 'yaw' | 'roll'>
+// Body axes with the simulator's control signs: nose down, nose right,
+// clockwise from the tail. Values describe the most recent integration step.
+export interface RotationState {
+  center: number // m aft of the nose
+  offset?: { right: number; down: number } // m in the banked body frame
+  inertia: FinAxes // diagonal entries about the center of mass, kg·m²
+  products?: { pitchYaw: number; pitchRoll: number; yawRoll: number } // signed off-diagonal entries
+  torque: FinAxes // N·m, including damping and constraints
+  rate: FinAxes // rad/s at the end of the step
+  acceleration: FinAxes // rad/s², mean change in body rates
+}
 // A manual attitude request is held in world space between button presses.
 export interface AngleTarget {
   direction: Vec
@@ -104,6 +115,26 @@ export interface Input {
   main: boolean
   drogue: boolean
 }
+// Only affected hinges have an entry. A loss is permanent for that flight.
+export interface FinFlow {
+  stalled: boolean
+  detached: boolean
+  efficiency: number
+  detachedAt?: number
+  extraDragArea?: number
+  // Signed root moment and rating in N·m, with uninterrupted exposure above it.
+  overload?: { moment: number; limit: number; excessSeconds: number }
+}
+export type FinFlowMap = Readonly<Record<string, FinFlow>>
+export interface AirSample {
+  pressure: number // static Pa
+  temperature: number // K
+  density: number // kg/m³
+  soundSpeed: number // m/s
+  mach: number
+  dynamicPressure: number // Pa
+  dragFactor: number // ratio to the low-speed drag area
+}
 export interface Frame {
   time: number
   position: Vec // tail, Y is height above terrain (above pad in pre-v4 recordings)
@@ -115,6 +146,7 @@ export interface Frame {
   acceleration: Vec
   speed: number
   airspeed: number // relative to the surrounding wind, m/s
+  air?: AirSample // v10, at this sample's height and airspeed
   g: number // accelerometer magnitude, including support while on the pad
   axialG: number // signed along the thrust axis, positive toward the nose
   lateralG: number // perpendicular magnitude
@@ -122,7 +154,13 @@ export interface Frame {
   // deployment change. The display and CSV use this same force sample.
   loadDirection: Vec
   loadMass: number
+  loadDragFactor?: number // airframe multiplier in the preceding interval
   canopyDragArea: number
+  canopyLoad?: number // N over the last interval, including the sample of rupture
+  mainTorn?: boolean
+  drogueTorn?: boolean
+  finFlow?: FinFlowMap
+  finReference?: number // v8: fixed mixing reference at launch, meters from nose
   finPressure: number // estimated normal force per m² at full command
   maxFinLoad: number // largest absolute normal force on one control fin, N
   mass: number
@@ -135,12 +173,14 @@ export interface Frame {
   onGuide?: boolean
   dragForce?: Vec // body + canopy drag, in N
   steeringForce?: Vec // total force from the selected fins, in N
+  steeringBySet?: ReadonlyMap<string, Vec> // resolved only when area shares no longer apply
   main: boolean
   drogue: boolean
   landed: boolean
   events: string[] // NEW events only for this step
   waypoint: number
   bank: number // accumulated body roll in degrees
+  rotation?: RotationState // absent on recordings made before physics v6
   aim?: AngleTarget
   servo?: ServoState
   pitch: number // normalized input applied

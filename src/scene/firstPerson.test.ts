@@ -7,9 +7,9 @@ import { bearing } from '../physics/vector.ts'
 import { CameraRig, defaultView, restoreView, vec } from './camera.ts'
 import { orientation, pitchOffset } from './orientation.ts'
 
-test('older views get the first-person inset and a saved collapsed inset stays collapsed', () => {
+test('missing first-person settings start collapsed and saved size is independent of visibility', () => {
   const legacy = restoreView({ camera: 'Trajectory', showMap: false })
-  assert.equal(legacy.showFirstPerson, true)
+  assert.equal(legacy.showFirstPerson, false)
   assert.equal(legacy.largeFirstPerson, false)
   assert.equal(legacy.camera, 'Trajectory')
   assert.equal(legacy.showMap, false)

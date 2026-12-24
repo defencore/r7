@@ -1,9 +1,12 @@
-import type { Config, Fins, Frame, Rocket, Vec } from '../types.ts'
+import type { Config, FinFlowMap, Fins, Frame, Rocket, Vec } from '../types.ts'
+import { finCenter } from './inertia.ts'
+import { finKey } from './fins.ts'
+import { finSetLabels } from './finLabels.ts'
+import { missing } from './airflow.ts'
 
 export const G = 9.80665
 export const gravity: Vec = { x: 0, y: -G, z: 0 }
-// Below -1 km ASL the groundless simulator holds density fixed. This
-// bounds the exponential atmosphere without limiting the vertical motion.
+// Replay only, through physics v9. Current flights use standardAir.
 export const density = (altitude: number) => 1.225 * Math.exp(-Math.max(-1000, altitude) / 8500)
 
 function planform(fin: Fins) {
@@ -16,6 +19,24 @@ function planform(fin: Fins) {
   return (Math.abs(twiceArea) * fin.count) / 2
 }
 
+// Imported root endpoints can sit slightly off the body line. Allow 0.01%
+// of the span for rounding, independent of vertex order and winding.
+function rootLengths(fin: Fins, area: number) {
+  const span = fin.points.reduce((max, [, r]) => Math.max(max, Math.abs(r)), 0)
+  function length(tolerance: number) {
+    let first = Infinity,
+      last = -Infinity
+    for (const [x, r] of fin.points) {
+      if (Math.abs(r) >= tolerance) continue
+      first = Math.min(first, x)
+      last = Math.max(last, x)
+    }
+    return last > first ? last - first : Math.sqrt(area)
+  }
+  // v7 recordings used an absolute tolerance even for large outlines.
+  return { chord: length(1e-7), rootChord: length(Math.max(1e-7, span * 1e-4)) }
+}
+
 // Rough subsonic drag area in m². The body model combines base and nose
 // pressure drag with skin friction. A supplied Cd overrides the estimate.
 function estimate(rocket: Rocket) {
@@ -25,11 +46,12 @@ function estimate(rocket: Rocket) {
   const surface = Math.PI * rocket.diameter * (rocket.length - 0.35 * rocket.noseLength)
   const finAreas = new Map(rocket.fins.map((fin) => [fin.id, planform(fin)]))
   const finArea = [...finAreas.values()].reduce((sum, area) => sum + area, 0)
-  const pressure = reference * (0.26 + nose / (1 + noseRatio))
-  const skin = surface * 0.0035 + finArea * 0.009
-  const dragArea = rocket.cd !== undefined ? rocket.cd * reference : pressure + skin
+  const pressureDragArea = reference * (0.26 + nose / (1 + noseRatio))
+  const skinDragArea = surface * 0.0035 + finArea * 0.009
+  const estimatedArea = pressureDragArea + skinDragArea
+  const dragArea = rocket.cd !== undefined ? rocket.cd * reference : estimatedArea
   // Preserve the proportions when an imported Cd overrides total drag.
-  const ratio = dragArea / (pressure + skin || 1)
+  const ratio = dragArea / (estimatedArea || 1)
   const finDragPerArea = ratio * 0.009
   const bodyArea = Math.max(0, dragArea - finDragPerArea * finArea)
   const exterior = rocket.parts.filter((p) => ['nosecone', 'bodytube', 'transition'].includes(p.type))
@@ -37,21 +59,59 @@ function estimate(rocket: Rocket) {
   const partDragAreas = new Map(exterior.map((p) => [p.id, length ? (bodyArea * p.length) / length : 0]))
   for (const [id, area] of finAreas) partDragAreas.set(id, area * finDragPerArea)
 
-  const hinges = rocket.fins
-    .filter((fin) => fin.freeform)
-    .flatMap((fin) => {
-      const area = (finAreas.get(fin.id) ?? 0) / fin.count
-      // For 3+ uniformly spaced fins the squared projections onto either
-      // lateral axis sum to count/2. A single fin or pair has just one axis.
-      const projectedArea = area * (fin.count >= 3 ? 2 : 1)
-      return Array.from({ length: fin.count }, (_, i) => ({
+  const labels = finSetLabels(rocket.fins)
+  const hinges = rocket.fins.flatMap((fin, stationIndex) => {
+    if (!fin.freeform) return []
+    const area = (finAreas.get(fin.id) ?? 0) / fin.count
+    const center = finCenter(rocket, fin)
+    const lengths = rootLengths(fin, area)
+    // For 3+ uniformly spaced fins the squared projections onto either
+    // lateral axis sum to count/2. A single fin or pair has just one axis.
+    const projectedArea = area * (fin.count >= 3 ? 2 : 1)
+    return Array.from({ length: fin.count }, (_, i) => {
+      const angle = fin.rotation + (i * 2 * Math.PI) / fin.count
+      return {
         fin,
+        stationIndex,
         index: i + 1,
-        angle: fin.rotation + (i * 2 * Math.PI) / fin.count,
+        key: finKey(fin.id, i + 1),
+        label: labels.get(fin.id)!,
+        angle,
+        sin: Math.sin(angle),
+        cos: Math.cos(angle),
+        ...center,
+        area,
         projectedArea,
-      }))
+        ...lengths,
+      }
     })
-  return { finAreas, dragArea, partDragAreas, hinges }
+  })
+  const stations = rocket.fins.map((fin) => {
+    const area = finAreas.get(fin.id) ?? 0
+    const sin = Math.sin(fin.rotation)
+    const cos = Math.cos(fin.rotation)
+    // Second moments of blade normals select pitch/yaw response. Their
+    // first moments give the imbalance that can roll a damaged set.
+    return {
+      fin,
+      ...finCenter(rocket, fin),
+      area,
+      pitchArea: fin.count >= 3 ? area : area * sin ** 2,
+      yawArea: fin.count >= 3 ? area : area * cos ** 2,
+      crossArea: fin.count >= 3 ? 0 : area * sin * cos,
+      pitchSum: fin.count === 1 ? area * sin : 0,
+      yawSum: fin.count === 1 ? area * cos : 0,
+    }
+  })
+  // First moment of the same effective drag areas used for attachment loads.
+  let dragMoment = 0
+  for (const part of exterior) {
+    dragMoment += (partDragAreas.get(part.id) ?? 0) * (part.offset + part.length / 2)
+  }
+  for (const { fin, offset } of stations) dragMoment += (partDragAreas.get(fin.id) ?? 0) * offset
+  const dragCenter = dragArea ? dragMoment / dragArea : rocket.length / 2
+  const sparse = rocket.fins.some((fin) => fin.count < 3)
+  return { finAreas, dragArea, partDragAreas, hinges, stations, dragCenter, sparse }
 }
 const cache = new WeakMap<Rocket, ReturnType<typeof estimate>>()
 
@@ -68,12 +128,98 @@ export function airframe(config: Config) {
   for (const fin of rocket.fins) {
     if (selected(fin)) controlArea += geometry.finAreas.get(fin.id) ?? 0
   }
-  return { ...geometry, controlArea, selected }
+  return { ...geometry, controlArea, selected, dragPitch: 0, dragYaw: 0 }
+}
+
+// Only rebuild the affected areas on frames with separation or blade loss.
+// The baseline geometry stays immutable for forecasts, replay and new flights.
+export function withFlow(
+  base: ReturnType<typeof airframe>,
+  flow: FinFlowMap,
+  time: number,
+  finReference?: number,
+) {
+  // A pending overload alone has no effect on the intact aerodynamic model.
+  if (!Object.values(flow).some((state) => state.stalled || state.detached)) return base
+  const partDragAreas = new Map(base.partDragAreas)
+  const finAreas = new Map(base.finAreas)
+  let { controlArea, dragArea, dragPitch, dragYaw } = base
+  const stations = base.stations.map((s) => ({ ...s }))
+  let moment = base.dragCenter * dragArea
+  const hinges = base.hinges.filter((h) => {
+    const state = flow[h.key]
+    if (!state) return true
+    const lost = missing(state, time)
+    const id = h.fin.id
+    const change = lost ? -(base.partDragAreas.get(id) ?? 0) / h.fin.count : (state.extraDragArea ?? 0)
+    partDragAreas.set(id, (partDragAreas.get(id) ?? 0) + change)
+    dragArea += change
+    moment += change * h.offset
+    // Drag on an asymmetric set also has a radial lever.
+    const radial = finReference === undefined ? -h.radius : h.radius
+    dragPitch += change * radial * h.cos
+    dragYaw -= change * radial * h.sin
+    const reduction = h.area * (lost ? 1 : 1 - state.efficiency)
+    finAreas.set(id, Math.max(0, (finAreas.get(id) ?? 0) - reduction))
+    const station = stations[h.stationIndex]
+    station.area = finAreas.get(id)!
+    const lostProjection = h.projectedArea * (lost ? 1 : 1 - state.efficiency)
+    station.pitchArea = Math.max(0, station.pitchArea - lostProjection * h.sin ** 2)
+    station.yawArea = Math.max(0, station.yawArea - lostProjection * h.cos ** 2)
+    station.crossArea -= lostProjection * h.sin * h.cos
+    station.pitchSum -= lostProjection * h.sin
+    station.yawSum -= lostProjection * h.cos
+    controlArea -= reduction
+    return !lost
+  })
+  const dragCenter = dragArea > 0 ? moment / dragArea : base.dragCenter
+  return {
+    ...base,
+    partDragAreas,
+    finAreas,
+    dragArea,
+    dragCenter,
+    dragPitch,
+    dragYaw,
+    controlArea: controlArea > 1e-12 ? controlArea : 0,
+    hinges,
+    stations,
+  }
+}
+
+// Scale the distributed airframe drag consistently, leaving the canopy
+// independent. A single blade also has a radial drag arm before any loss.
+export function withAirDrag(
+  base: ReturnType<typeof airframe>,
+  geometry: ReturnType<typeof airframe>,
+  factor: number,
+) {
+  if (factor === 1 && !base.sparse) return geometry
+  let { dragPitch, dragYaw } = geometry
+  if (base.sparse) {
+    for (const { fin, radius } of base.stations) {
+      if (fin.count !== 1) continue
+      const moment = (base.partDragAreas.get(fin.id) ?? 0) * radius
+      dragPitch += moment * Math.cos(fin.rotation)
+      dragYaw -= moment * Math.sin(fin.rotation)
+    }
+  }
+  return {
+    ...geometry,
+    dragArea: geometry.dragArea * factor,
+    dragPitch: dragPitch * factor,
+    dragYaw: dragYaw * factor,
+  }
+}
+
+export function canopyFill(frame: Frame, time: number) {
+  if (!frame.main && !frame.drogue) return 0
+  return Math.min(1, Math.max(0, (time - (frame.deployedAt ?? 0)) / 0.4))
 }
 
 export function canopyArea(config: Config, frame: Frame, time: number) {
   if (!frame.main && !frame.drogue) return 0
   const chute = frame.main ? config.main : config.drogue
-  const fill = Math.min(1, Math.max(0, (time - (frame.deployedAt ?? 0)) / 0.4))
+  const fill = canopyFill(frame, time)
   return (1.5 * Math.PI * (chute.diameter * fill) ** 2) / 4
 }

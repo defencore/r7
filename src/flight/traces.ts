@@ -52,8 +52,11 @@ function sample(frames: Frame[], columns: number, read: (f: Frame) => number, bl
 // For signed overviews all three curves share the same zero line, while
 // each is scaled by its own greatest magnitude. SVG y increases downward.
 export function traceY(minimum: number, peak: number, signed: boolean) {
-  const limit = Math.max(-minimum, peak) || 1
+  const limit = Math.max(-minimum, peak)
   const zero = signed ? 50 : 100
+  // Never amplify floating point residue into a full-height curve. The
+  // original measurements remain available in the recorder and export.
+  if (limit < 1e-9) return (_value: number) => zero
   return (value: number) => zero - (zero * value) / limit
 }
 
@@ -62,10 +65,11 @@ export function niceInterval(approx: number) {
   return ([1, 2, 2.5, 5, 10].find((n) => n * magnitude >= approx) ?? 10) * magnitude
 }
 
-// The single-metric chart uses physical units and always includes zero.
-export function chartScale(minimum: number, peak: number) {
-  const floor = Math.min(0, minimum)
-  const ceiling = Math.max(floor < 0 ? 0 : 0.01, peak)
+// Pressure changes can span a fraction of a hectopascal around 1013 hPa.
+// Other charts include zero to show the magnitude relative to rest.
+export function chartScale(minimum: number, peak: number, fitPressure = false) {
+  const floor = fitPressure ? minimum : Math.min(0, minimum)
+  const ceiling = fitPressure ? Math.max(floor + 0.04, peak) : Math.max(floor < 0 ? 0 : 0.01, peak)
   const step = niceInterval((ceiling - floor) / 4)
   const low = Math.floor(floor / step)
   const high = Math.ceil(ceiling / step)

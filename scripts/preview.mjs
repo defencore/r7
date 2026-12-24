@@ -40,6 +40,24 @@ const timeline = page.locator('.transport .timebar')
 const peaks = () => telemetry.locator('.statPeak .peakLabel + span').allTextContents()
 const apexTime = telemetry.locator('.statPeak').last()
 const darkSwitch = page.getByRole('switch', { name: 'Dark theme', exact: true })
+const checkDefaultAids = async () => {
+  assert.equal(await btn('Field map').getAttribute('aria-pressed'), 'false')
+  assert.equal(await btn('Show first-person view').getAttribute('aria-expanded'), 'false')
+  await btn('Settings').click()
+  const dialog = page.getByRole('dialog')
+  for (const name of [
+    'Launch direction guide',
+    'Flight path',
+    'First-person window',
+    'Rocket forecast',
+    'Balloon paths',
+    'Lead points',
+    'Windsock on the field',
+  ]) {
+    assert.equal(await dialog.getByRole('switch', { name, exact: true }).isChecked(), false, name)
+  }
+  await btn('Close').click()
+}
 const checkTheme = async (dark, ...surfaces) => {
   assert.equal(
     await page.evaluate(() => document.documentElement.dataset.theme),
@@ -132,6 +150,9 @@ try {
   await checkCompassLayout()
   assert.equal(await bearing(), '018°')
   const fpv = page.locator('.firstPerson canvas')
+  await checkDefaultAids()
+  await btn('Show first-person view').click()
+  await fpv.waitFor()
   const fpvWidth = async () => (await fpv.boundingBox()).width
   const initialFpvWidth = await fpvWidth()
   await btn('Enlarge first-person view').click()
@@ -185,6 +206,7 @@ try {
   await page.reload()
   await check('3.5 m/s SE')
   assert.equal(await label('Wind direction').inputValue(), '135')
+  await btn('Field map').click()
   await btn('Expand field map').click()
   await btn('Zoom in on map').click()
   await btn('Fit map to flight').click()
@@ -202,6 +224,11 @@ try {
   await check('Kyiv · UA')
   await siteField('Field elevation').fill('128')
   await press('Enter')
+  const fieldPressure = await page
+    .locator('.siteFields .siteHint b')
+    .filter({ hasText: 'hPa' })
+    .innerText()
+  assert.ok(parseFloat(fieldPressure) < 1013.25 && parseFloat(fieldPressure) > 990)
   await shot('dark-site')
   await btn('Apply settings').click()
   assert.equal(await launchPoint.locator('.placeName').innerText(), 'Kyiv')
@@ -227,6 +254,7 @@ try {
   await btn('Switch to light theme').click()
   await btn('Settings').click()
   await btn('Restore defaults').click()
+  await checkDefaultAids()
   await page.getByRole('button', { name: /Field & wind/ }).click()
   const setNumber = async (name, value) => {
     await label(name).fill(String(value))
@@ -284,7 +312,7 @@ try {
   await setNumber('Start altitude', 13)
   await setNumber('Launch angle', 0)
   await setNumber('Initial speed', 32.5)
-  assert.deepEqual((await peaks()).slice(0, 2), ['13.0 m', '32.5 m/s'])
+  assert.deepEqual((await peaks()).slice(0, 3), ['13.0 m', '32.5 m/s', '0.00 g'])
   await ground.click()
   await page.waitForTimeout(220)
   await shot('air')
@@ -479,6 +507,25 @@ try {
   await checkTheme(true, 'dialog')
   await shot('dark-overview')
   await btn('Flight data').click()
+  const dynamics = page.getByRole('table', { name: 'Rotational dynamics' })
+  assert.deepEqual(await dynamics.getByRole('columnheader').allTextContents(), [
+    'Body axes',
+    'Pitch',
+    'Yaw',
+    'Roll',
+  ])
+  const bodyValues = (await dynamics.locator('tbody:first-of-type td').allTextContents()).map(Number)
+  assert.equal(bodyValues.length, 9)
+  assert.ok(bodyValues.every(Number.isFinite))
+  const tensor = dynamics.locator('tbody').filter({ hasText: 'Inertia tensor' })
+  const inertia = (await tensor.locator('td').allTextContents()).map(Number)
+  assert.equal(inertia.length, 9)
+  assert.ok(inertia.every(Number.isFinite))
+  assert.ok(inertia[0] > 0 && inertia[4] > 0 && inertia[8] > 0)
+  assert.deepEqual([inertia[1], inertia[2], inertia[5]], [inertia[3], inertia[6], inertia[7]])
+  const flightConditions = page.getByRole('table', { name: 'Motor and flight conditions' })
+  const heights = await flightConditions.getByRole('row', { name: /Altitude at/ }).innerText()
+  assert.match(heights, /-?\d+\.\d{2} m relative to field · -?\d+\.\d{2} m ASL/)
   const recordedServo = page.getByRole('group', { name: 'Recorded servo settings' })
   assert.deepEqual(await recordedServo.locator('b').allTextContents(), [
     'Rate + delay',
@@ -499,8 +546,58 @@ try {
   const readings = await servoResponse.locator('tbody td:not(:first-child)').allTextContents()
   assert.equal(readings.length, 6)
   for (const value of readings) assert.match(value, /^-?\d+\.\d{2} %$/)
+  const sampleValue = (name) =>
+    page
+      .locator('.sampleReadings dl > div')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .locator('dd')
+      .innerText()
+  const graphValue = page.locator('.flight-chart-readout strong')
+  await btn('Pressure').click()
+  assert.equal(await btn('Pressure').getAttribute('aria-pressed'), 'true')
+  assert.equal(await graphValue.innerText(), await sampleValue('Static pressure'))
+  assert.match(await graphValue.innerText(), /^\d+\.\d{2} hPa$/)
+  await page.waitForTimeout(180)
+  await shot('pressure')
+  await btn('Rotation').click()
+  await btn('Jump to peak').click()
+  assert.ok(parseFloat(await graphValue.innerText()) > 0)
+  assert.equal(await graphValue.innerText(), await sampleValue('Angular speed'))
+  await btn('Roll rate').click()
+  await btn('Jump to peak').click()
+  assert.equal(await graphValue.innerText(), await sampleValue('Roll rate'))
+  await page.locator('.flight-chart-plot').press('Home')
+  for (const name of ['Angular speed', 'Roll rate', 'Roll acceleration']) {
+    assert.equal(await sampleValue(name), '—')
+  }
+  await page.locator('.flight-chart-plot').press('ArrowRight')
+  assert.equal(await sampleValue('Roll acceleration'), '—')
+  await page.locator('.flight-chart-plot').press('ArrowRight')
+  assert.match(await sampleValue('Roll acceleration'), /°\/s²$/)
+  await page.setViewportSize({ width: 360, height: 780 })
+  await btn('Pressure').click()
+  await page.waitForTimeout(180)
+  await shot('pressure-mobile')
+  assert.ok(
+    await page.locator('dialog .dialogContent').evaluate((el) => el.scrollWidth <= el.clientWidth),
+  )
   await btn('Component loads').click()
   await check('Tail fins')
+  const partPeak = page.locator('.componentPeak').first()
+  await partPeak.click()
+  assert.equal(await partPeak.getAttribute('aria-current'), 'time')
+  assert.equal(
+    await partPeak.locator('span').innerText(),
+    await page
+      .locator('.componentTable tr:has([aria-current="time"]) td:nth-child(3)')
+      .first()
+      .innerText(),
+  )
+  await shot('component-mobile')
+  assert.ok(
+    await page.locator('dialog .dialogContent').evaluate((el) => el.scrollWidth <= el.clientWidth),
+  )
+  await page.setViewportSize({ width: 1360, height: 850 })
   await shot('loads')
   await btn('Fin loads').click()
   const dialog = page.getByRole('dialog')
@@ -535,6 +632,10 @@ try {
     'pitch_requested',
     'yaw_requested',
     'roll_requested',
+    'static_pressure_Pa',
+    'rotation_speed_deg_s',
+    'roll_rate_deg_s',
+    'roll_accel_deg_s2',
   ]) {
     assert.ok(header.includes('"' + field + '"'), 'Missing CSV field ' + field)
   }
@@ -560,6 +661,7 @@ try {
   await checkTheme(true, '.transport')
   await shot('dark-live-full')
   await btn('Exit full view').click()
+  await btn('Field map').click()
   for (const [width, height] of [
     [1526, 1344],
     [1280, 720],

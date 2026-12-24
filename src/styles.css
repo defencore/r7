@@ -710,6 +710,22 @@ main {
   background: #f5641d;
   box-shadow: 0 0 0 3px #f5641d1c;
 }
+.state:has(.flightWarning) {
+  line-height: 1.15;
+  text-align: center;
+}
+.flightWarning {
+  display: block;
+  color: var(--warning, #b2331a);
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+@container flight (width < 545px) {
+  .flightWarning {
+    font-size: 10px;
+  }
+}
 .viewTools {
   gap: 11px;
 }

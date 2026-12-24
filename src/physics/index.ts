@@ -1,10 +1,14 @@
 import type { Config, Frame, Input, Vec } from '../types.ts'
-import { airframe, canopyArea, density, gravity } from './airframe.ts'
+import { airframe, canopyArea, density, gravity, withAirDrag, withFlow } from './airframe.ts'
+import { remainingBody, surfaceFlow } from './airflow.ts'
 import { loadFactors, maxFinLoad } from './loads.ts'
-import { checkWaypoint, steer } from './controls.ts'
+import { checkWaypoint, steer, surfaceResponse } from './controls.ts'
 import { motorProfile } from './motor.ts'
+import { massProperties, massProperties3D } from './inertia.ts'
+import { airSample, normalFactor } from './compressibility.ts'
+import { advanceRotation, atRest } from './rotation.ts'
 import { platformHeight } from './platform.ts'
-import { deploy } from './recovery.ts'
+import { checkCanopy, deploy } from './recovery.ts'
 import {
   add,
   bearing,
@@ -21,8 +25,9 @@ import {
 export { loads } from './loads.ts'
 const HZ = 100
 export const DT = 1 / HZ
-export const CURRENT_PHYSICS = 5
-export type PhysicsVersion = 2 | 3 | 4 | typeof CURRENT_PHYSICS
+export const CURRENT_PHYSICS = 10
+export const physicsVersions = [2, 3, 4, 5, 6, 7, 8, 9, CURRENT_PHYSICS] as const
+export type PhysicsVersion = (typeof physicsVersions)[number]
 
 export function initialFrame(config: Config, physicsVersion: PhysicsVersion = CURRENT_PHYSICS): Frame {
   const air = config.launcher === 'air'
@@ -34,18 +39,29 @@ export function initialFrame(config: Config, physicsVersion: PhysicsVersion = CU
   const direction = bearing(config.azimuth, config.elevation)
   const speed = air ? config.airSpeed : 0
   const mass = config.rocket.dryMass + config.motor.mass
+  const rotation =
+    physicsVersion >= 10
+      ? atRest(massProperties3D(config, mass))
+      : physicsVersion >= 6
+        ? atRest(massProperties(config, mass))
+        : undefined
   const velocity = scale(direction, speed)
-  const acceleration = zero()
+  const airspeed =
+    config.launcher === 'tube' && config.railLength > 0
+      ? 0
+      : norm(sub(velocity, scale(bearing(config.windAzimuth), config.windSpeed)))
+  // No forces have been sampled at t=0. A launcher supports the vehicle,
+  // while an air release starts with a gravity-only reference. The first
+  // interval supplies the actual mean acceleration, including drag.
+  const acceleration = air ? { ...gravity } : zero()
   return {
     time: 0,
     position: { x: 0, y: altitude, z: 0 },
     releaseAltitude: altitude,
     onPad: !air,
     velocity,
-    airspeed:
-      config.launcher === 'tube' && config.railLength > 0
-        ? 0
-        : norm(sub(velocity, scale(bearing(config.windAzimuth), config.windSpeed))),
+    airspeed,
+    ...(physicsVersion >= 10 && { air: airSample(config.siteAltitude + altitude, airspeed) }),
     direction,
     referenceRight: bearing(config.azimuth + 90),
     acceleration,
@@ -54,6 +70,7 @@ export function initialFrame(config: Config, physicsVersion: PhysicsVersion = CU
     loadMass: mass,
     loadDirection: direction,
     canopyDragArea: 0,
+    ...(physicsVersion >= 7 && { canopyLoad: 0 }),
     finPressure: 0,
     maxFinLoad: 0,
     mass,
@@ -71,6 +88,8 @@ export function initialFrame(config: Config, physicsVersion: PhysicsVersion = CU
     yaw: 0,
     roll: 0,
     bank: 0,
+    ...(rotation && { rotation }),
+    ...(physicsVersion >= 8 && rotation && { finReference: rotation.center }),
     power: 1,
   }
 }
@@ -104,7 +123,8 @@ export function step(
   const motor = motorProfile(config.motor)
   const impulse = motor.impulse(time)
   const thrust = (impulse - motor.impulse(prev.time)) / DT
-  const nextMass = config.rocket.dryMass + motor.massAt(impulse)
+  const body = remainingBody(config.rocket, prev.finFlow)
+  const nextMass = body.dryMass + motor.massAt(impulse)
   // With propellant consumed in proportion to impulse, integrating dI/m
   // over the step gives ΔI divided by the logarithmic mean mass.
   const legacy = physicsVersion === 2
@@ -125,23 +145,74 @@ export function step(
   }
 
   const wind = scale(bearing(config.windAzimuth), config.windSpeed)
-  const geometry = airframe(config)
-  const { dragArea, controlArea } = geometry
+  const base = airframe(config)
+  const directional = physicsVersion >= 9
+  const coupled = physicsVersion >= 10
+  // The same interval mass and center apply to the local flow, hinge
+  // moments and the rotational step, including immediately after a loss.
+  const properties = coupled
+    ? massProperties3D(config, mass, prev.finFlow)
+    : physicsVersion >= 6
+      ? massProperties(body === config.rocket ? config : { ...config, rocket: body }, mass)
+      : undefined
   const canopy = canopyArea(config, prev, time - DT / 2)
-  const rho = density(prev.position.y + (oldPad ? 0 : config.siteAltitude))
-  const k = (0.5 * rho * (dragArea + canopy)) / mass
-  const command = steer(
+  const altitude = prev.position.y + (oldPad ? 0 : config.siteAltitude)
+  const relativeStart = sub(prev.velocity, wind)
+  const startAir = coupled
+    ? airSample(altitude, prev.onGuide && config.launcher === 'tube' ? prev.speed : norm(relativeStart))
+    : undefined
+  const rho = startAir?.density ?? density(altitude)
+  const liftFactor = startAir ? normalFactor(startAir.mach) : 1
+  const requested = steer(
     config,
     prev,
     input,
-    sub(prev.velocity, wind),
+    relativeStart,
     rho,
-    geometry,
+    base,
     mass,
     DT,
     oldPad ? prev.position.y <= 0 : onPad,
     physicsVersion >= 5,
+    liftFactor,
   )
+  const finFlow =
+    physicsVersion >= 7 && properties
+      ? surfaceFlow(
+          config,
+          base,
+          prev,
+          requested,
+          relativeStart,
+          properties,
+          rho,
+          time,
+          DT,
+          events,
+          directional,
+          startAir?.soundSpeed,
+        )
+      : undefined
+  const surfaces = finFlow ? withFlow(base, finFlow, time, prev.finReference) : base
+  const geometry = startAir ? withAirDrag(base, surfaces, startAir.dragFactor) : surfaces
+  const { dragArea, controlArea } = geometry
+  const k = (0.5 * rho * (dragArea + canopy)) / mass
+  const resolveBlades = surfaces !== base || (directional && base.sparse)
+  const command =
+    properties && resolveBlades
+      ? surfaceResponse(
+          config,
+          prev,
+          requested,
+          relativeStart,
+          geometry,
+          finFlow,
+          properties,
+          mass,
+          DT,
+          directional,
+        )
+      : requested
   const applied = add(gravity, scale(prev.direction, thrust / mass))
   let velocity: Vec, dragForce: Vec
   let direction = prev.direction
@@ -167,7 +238,7 @@ export function step(
     const relative = damp(u, k)
     velocity = add(wind, relative)
     dragForce = scale(sub(relative, u), mass / DT)
-    if (!prev.main && !prev.drogue) {
+    if (physicsVersion < 6 && !prev.main && !prev.drogue) {
       direction = attitude(prev, relative, burning)
       if (!input.legacyAxes)
         direction = turnTowards(prev.direction, direction, prev.referenceRight, Math.PI * DT)
@@ -190,14 +261,31 @@ export function step(
   }
   if (prev.time < burnTime && !burning) events.push('Burnout')
   const acceleration = scale(sub(velocity, prev.velocity), 1 / DT)
+  const motion = properties
+    ? advanceRotation(
+        config,
+        prev,
+        geometry,
+        command,
+        relativeStart,
+        rho,
+        properties,
+        dragForce,
+        canopy,
+        DT,
+        directional && resolveBlades,
+        thrust,
+        liftFactor,
+      )
+    : { direction, bank: prev.bank + command.rollDelta }
   const frame: Frame = {
     ...prev,
     time,
     events,
     velocity,
     position,
-    direction,
-    referenceRight: transportRight(prev.referenceRight, prev.direction, direction),
+    ...motion,
+    referenceRight: transportRight(prev.referenceRight, prev.direction, motion.direction),
     speed: norm(velocity),
     airspeed: onGuide && config.launcher === 'tube' ? norm(velocity) : norm(sub(velocity, wind)),
     thrust,
@@ -217,10 +305,21 @@ export function step(
     yaw: command.yaw,
     roll: command.roll,
     power: command.power,
-    bank: prev.bank + command.rollDelta,
     steeringForce: command.force,
+    steeringBySet: command.steeringBySet,
     dragForce,
     apogee: Math.max(prev.apogee, position.y),
+  }
+  if (startAir) {
+    frame.loadDragFactor = startAir.dragFactor
+    frame.air = airSample(config.siteAltitude + position.y, frame.airspeed)
+  }
+  if (physicsVersion >= 7) {
+    frame.finFlow = finFlow
+    if (finFlow !== prev.finFlow)
+      frame.mass = remainingBody(config.rocket, finFlow).dryMass + motor.massAt(impulse)
+    frame.canopyLoad = canopy ? (norm(dragForce) * canopy) / (dragArea + canopy) : 0
+    checkCanopy(config, prev, frame)
   }
   frame.maxFinLoad = maxFinLoad(geometry, frame)
 
@@ -231,10 +330,12 @@ export function step(
     return frame
   }
 
-  // A brief dip while thrust ramps up after a stationary air release is
-  // not an apex. A falling-only release still qualifies after burnout.
-  const atRelease = !legacy && (air || !oldPad) && prev.apogee <= prev.releaseAltitude
-  const reachedApex = atRelease ? !burning : prev.velocity.y >= 0
+  // A powered dip can precede another climb. Arm automatic recovery at
+  // burnout, including flights already descending at that point. Older
+  // recordings only waited if the vehicle had never climbed above release.
+  const waitForBurnout =
+    physicsVersion >= 9 || (!legacy && (air || !oldPad) && prev.apogee <= prev.releaseAltitude)
+  const reachedApex = waitForBurnout ? !burning : prev.velocity.y >= 0
   if (!prev.passedApogee && (oldPad || !onGuide) && velocity.y < 0 && reachedApex) {
     frame.passedApogee = true
     events.push('Apogee')
@@ -245,6 +346,7 @@ export function step(
     const f = prev.position.y / Math.max(1e-12, prev.position.y - position.y)
     frame.position = add(prev.position, scale(sub(position, prev.position), f))
     frame.position.y = 0
+    if (startAir) frame.air = airSample(config.siteAltitude, frame.airspeed)
     frame.landed = true
     frame.phase = 'Landed'
     events.push('Touchdown')
@@ -253,7 +355,7 @@ export function step(
 
   if (controlArea > 0) checkWaypoint(config, frame)
   if (!onGuide) deploy(config, frame, input)
-  if (frame.main || frame.drogue) {
+  if (physicsVersion < 6 && (frame.main || frame.drogue)) {
     const vertical = { x: 0, y: 1, z: 0 }
     frame.direction = input.legacyAxes
       ? vertical
