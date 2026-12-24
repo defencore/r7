@@ -1,0 +1,274 @@
+/* Extend the world behind the instruments, keeping controls and camera aim above them. */
+main {
+  container: stage / inline-size;
+}
+.viewport,
+footer {
+  --hud-height: clamp(82px, min(14.8dvh, 13cqw), 154px);
+}
+.viewport {
+  overflow: visible;
+  clip-path: inset(0 0 calc(-1 * var(--hud-height)));
+}
+.surface canvas:first-child {
+  height: calc(100% + var(--hud-height));
+}
+.surface::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: min(70px, 14%);
+  pointer-events: none;
+  background: linear-gradient(transparent, #09153045);
+}
+.telemetry {
+  --peak: #ffa16c;
+  position: relative;
+  container: telemetry / size;
+  height: var(--hud-height);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) 2.6fr repeat(3, 1fr);
+  place-items: center;
+  padding-inline: 1.1%;
+  color: #fff;
+  background: linear-gradient(#09153045, #07153091 35%, #060e20e8);
+  backdrop-filter: blur(3px);
+  text-shadow: 0 1px 4px #030c1f85;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.broadcastShade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: #05112b63;
+}
+.attitudeGlobe {
+  position: relative;
+  width: min(100%, 93cqh);
+  height: auto;
+}
+.metric {
+  --size: min(100cqh, 11.65cqw);
+  width: var(--size);
+  height: var(--size);
+  display: grid;
+  grid-template-rows: 18% 15% 45% 18%;
+  place-items: center;
+  position: relative;
+  min-width: 0;
+}
+.statDial {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 1.2;
+}
+.statName,
+.peakLabel,
+.missionName {
+  line-height: 1.1;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.statName {
+  grid-row: 2;
+  font-size: clamp(9px, calc(0.093 * var(--size)), 13px);
+  color: #f2f6fb;
+}
+.statName span {
+  display: none;
+}
+.statValue {
+  grid-row: 3;
+  font-size: calc(0.245 * var(--size));
+  font-weight: 550;
+  line-height: 1.07;
+  letter-spacing: -0.04em;
+}
+.metric[data-digits='5'] .statValue {
+  font-size: calc(0.225 * var(--size));
+}
+.metric[data-digits='6'] .statValue {
+  font-size: calc(0.2 * var(--size));
+}
+.metric:is([data-digits='7'], [data-digits='8']) .statValue {
+  font-size: calc(0.17 * var(--size));
+}
+.metric[data-negative]:is([data-digits='9'], [data-digits='10']) .statValue {
+  font-size: calc(0.14 * var(--size));
+}
+.statValue span {
+  display: block;
+  color: #e4ecf7;
+  font-size: clamp(10px, calc(0.104 * var(--size)), 14px);
+  margin-top: 0.14em;
+  font-weight: 550;
+  letter-spacing: 0.025em;
+}
+.statPeak {
+  grid-row: 4;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: clamp(10px, calc(0.101 * var(--size)), 13px);
+  color: #e7f0fa;
+  font-weight: 550;
+  line-height: 1.15;
+}
+.peakLabel {
+  font-size: max(8px, 0.77em);
+  color: var(--peak);
+}
+.missionClock {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  padding-top: 11cqh;
+}
+.missionClock time {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  font-size: min(32cqh, 4cqw, 52px);
+  letter-spacing: 0.01em;
+  line-height: 1.18;
+  font-weight: 550;
+}
+.missionClock time span {
+  color: #e0e7f1;
+  font-size: 0.65em;
+  letter-spacing: 0.04em;
+  margin-right: 0.18em;
+}
+.missionName {
+  display: flex;
+  justify-content: center;
+  font-size: clamp(10px, 1.13cqw, 15px);
+  color: #e6edf7;
+  margin: 0.4em 6% 0;
+}
+.missionName span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.missionName b {
+  font-weight: inherit;
+  white-space: pre;
+}
+.missionTrack {
+  position: absolute;
+  top: 0;
+  height: 1px;
+  width: 100%;
+  background: #ffffff5c;
+  box-shadow: 0 1px 3px #0002;
+}
+.missionTrack i {
+  background: #fff;
+  display: block;
+  height: 100%;
+  position: relative;
+}
+.missionTrack i:after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: -3px;
+  height: 7px;
+  width: 2px;
+  background: white;
+}
+.transport time {
+  display: none;
+}
+@container stage (width < 760px) {
+  .telemetry {
+    background: linear-gradient(#09153083, #071530aa 35%, #060e20e8);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding-inline: 0;
+  }
+  .missionClock,
+  .broadcastShade {
+    display: none;
+  }
+  .transport time {
+    display: block;
+  }
+}
+@container stage (width < 610px) {
+  .viewport,
+  footer {
+    --hud-height: 75px;
+  }
+}
+@media (max-width: 620px) and (max-height: 730px), (max-height: 510px) {
+  .viewport,
+  footer {
+    --hud-height: 55px;
+  }
+}
+@container telemetry (width < 744px) {
+  .metric {
+    --size: min(100cqh, 16.6cqw);
+  }
+}
+@container telemetry (width < 744px) or (height < 100px) {
+  .statName {
+    letter-spacing: 0.045em;
+  }
+  .peakLabel {
+    font-size: 0;
+    border: 4px solid transparent;
+    border-top: none;
+    border-bottom: 6px solid var(--peak);
+    align-self: center;
+  }
+}
+@container telemetry (width < 510px) or (height < 75px) {
+  .metric {
+    width: 100%;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    gap: min(4cqh, 3px);
+  }
+  .statDial {
+    display: none;
+  }
+  .metric + .metric {
+    border-left: 1px solid #ffffff35;
+  }
+  .statName {
+    font-size: clamp(8px, 2.3cqw, 10px);
+    letter-spacing: 0.015em;
+  }
+  .statName span {
+    display: inline;
+    font-weight: 500;
+    text-transform: none;
+  }
+  .telemetry .metric[data-digits] .statValue {
+    font-size: clamp(13px, 4.05cqw, 18px);
+  }
+  .telemetry .metric[data-negative]:is([data-digits='7'], [data-digits='8']) .statValue {
+    font-size: min(3.4cqw, 16px);
+  }
+  .telemetry .metric[data-negative]:is([data-digits='9'], [data-digits='10']) .statValue {
+    font-size: min(2.8cqw, 14px);
+  }
+  .statValue span,
+  .statPeak .peakUnit {
+    display: none;
+  }
+  .statPeak {
+    gap: 3px;
+    font-size: clamp(9px, 2.7cqw, 11px);
+  }
+}

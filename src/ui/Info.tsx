@@ -1,0 +1,200 @@
+import { CircleHelp, Settings2 } from 'lucide-react'
+import { Dialog, Toggle } from './Fields'
+import type { View } from '../scene/camera'
+import { PredictionSwitches } from './PredictionControls'
+
+export function Help({ close }: { close: () => void }) {
+  return (
+    <Dialog title="Simulator guide" icon={<CircleHelp />} close={close}>
+      <div className="guide">
+        <h3>Start a flight</h3>
+        <p>
+          Pick a rocket and motor. Under Launch setup, select Launch point. Pick a spot on the map or
+          enter latitude and longitude in decimal degrees. South and west are negative. Default restores
+          the original coordinates and keeps your wind settings. Choose Apply settings. Launch angle is
+          above the horizon. Azimuth and wind direction are measured clockwise from north. Press Launch
+          or Space.
+        </p>
+        <h3>Set the launcher</h3>
+        <p>
+          Use the arrows beside the elevation (EL) and azimuth (AZ) scales or the arrow keys before
+          launch. Up and down set the angle from 0° to 90°. Left turns the launcher counterclockwise and
+          right turns it clockwise. Hold Shift for 5° steps. A rail or tube guides the rocket until its
+          tail clears the end. Free launch starts on a stand without a guide.
+        </p>
+        <p>
+          Air launch sets the initial height above the field and speed along the rocket’s axis. Field
+          elevation is measured from sea level and affects air density. The altitude dial measures height
+          above the field at the tail, including the height of the mount. With Ground surface off the
+          rocket can descend below zero. Gravity and drag still apply.
+        </p>
+        <h3>Watch and steer</h3>
+        <p>
+          Drag to orbit in Follow, Close-up or Trajectory, including during replay. Follow keeps the
+          rocket in view. Zoom in with Close-up to inspect the launcher dials before liftoff. In flight,
+          Close-up shows the vehicle at its original scale. Trajectory frames the flight path. Scroll or
+          use + and − to zoom. The compass at the top shows the direction the camera faces. The center
+          mark gives its bearing clockwise from north.
+        </p>
+        <p>
+          Chase looks forward from behind the nozzle. Nose looks straight ahead. Both cameras lock to the
+          rocket and follow its pitch and roll. Select the padlock to look around, then lock again to
+          face forward. Use + and − to zoom while locked.
+        </p>
+        <p>
+          A balloon pops when the rocket touches it. Rewind to see the balloon again, or select the pop
+          in Flight log to review that moment.
+        </p>
+        <p>
+          Open Predicted paths beside the map button. The cyan rocket forecast follows the current
+          command, automatic waypoints and recovery settings. Later steering or manual deployment can
+          change the route. Gold dashes show the next 15 seconds of balloon motion.
+        </p>
+        <p>
+          The round instrument shows the rocket’s attitude as seen from its tail. Blue is sky and brown
+          is ground. UP and DOWN follow the airframe as it rolls. Moving the camera leaves the reading
+          unchanged. A nearly vertical nose shows just one direction. Pitch is above the dial and
+          vertical speed is below.
+        </p>
+        <p>
+          The fictional field map shows north at the top. Open the inset for a larger view. The 3D ground
+          uses the same local map. HDG is heading from north, PIT is elevation above the horizon, and ROL
+          is roll.
+        </p>
+        <p>
+          Under Guidance, select one or more Freeform Fin Sets. In Manual mode, choose Fins on the flight
+          panel to steer directly. Number keys scale the fin limit in 10% steps. For example, 5 with a
+          ±20° limit gives ±10°. Hold a steering key to deflect the fins. Release it to let them return
+          to center. Steer as viewed from the tail. Waypoints use east, altitude and north coordinates in
+          meters. Try 0.1× speed during powered flight.
+        </p>
+        <h3>Hold a direction</h3>
+        <p>
+          Switch from Fins to Angle hold to capture the current direction and roll. Each tap of W/S, A/D
+          or Q/E moves the target by one step. Release the key to keep the new target. Choose a step from
+          1′ to 10° with the selector or number keys. One degree equals 60 arcminutes. Hold here captures
+          the current attitude again.
+        </p>
+        <p>
+          Actual and Target show pitch, compass heading and roll. Δ is the angle between the nose and the
+          requested direction. Heading is undefined at vertical. The simulated fins have limited travel
+          and may be unable to maintain the requested attitude.
+        </p>
+        <h3>Set the servo response</h3>
+        <p>
+          In Manual and Waypoints, Rate limited sets how quickly the fins move. Rate + delay adds a wait
+          before each command takes effect. Instant applies the command immediately. The default speed of
+          180°/s and optional 50 ms delay are illustrative simulation settings.
+        </p>
+        <p>
+          Full travel estimates the time to move between opposite fin limits, excluding any delay. The
+          simulation updates every 10 ms. Open Flight log → Flight data to compare requested and applied
+          controls at each sample. In Manual mode, you can preview fin travel before a free or air
+          launch. The rail and tube hold the fins neutral until exit.
+        </p>
+        <h3>Inspect loads</h3>
+        <p>
+          In Fins mode, white bars and percentages show applied pitch, yaw and roll. Orange marks show
+          the requested controls. The Max fin and Lateral dials keep their peaks up to the current point
+          in the flight.
+        </p>
+        <p>
+          G-load shows the total accelerometer reading. The pad supports the rocket at 1 g. In free fall
+          with no drag the reading drops to zero. Axial g is positive toward the nose. Lateral g measures
+          the load across the body, including during turns.
+        </p>
+        <p>
+          With fin control enabled, expand Max fin for individual deflections and estimated normal forces
+          in newtons. In Flight log, open Fin loads and choose a peak to inspect the exact sample. Use
+          View in simulator to replay it. Component loads shows attachment forces for complete
+          assemblies.
+        </p>
+        <h3>Recover and replay</h3>
+        <p>
+          Set a main parachute alone or a drogue followed by a main. Use the in-flight buttons to
+          override the trigger after leaving the guide. Drag the timeline to pause and inspect a recorded
+          frame. Use Flight log to jump to events or export data. R7 saves your setup and recording in
+          this browser. After touchdown, choose Replay to review the flight or New flight to launch again
+          with the same settings.
+        </p>
+        <div className="keyList">
+          {[
+            ['Space', 'Launch, pause or play'],
+            ['↑ / ↓', 'Adjust launch angle before flight'],
+            ['← / →', 'Turn the launcher before flight'],
+            ['C', 'Cycle cameras'],
+            ['A / D', 'Steer left or right'],
+            ['W / S', 'Pitch up or down'],
+            ['Q / E', 'Roll counterclockwise or clockwise'],
+            ['1–9 / 0', '10–90% or 100% of the fin limit'],
+            ['M / G', 'Deploy main or drogue'],
+            ['R', 'Reset flight'],
+            ['Esc', 'Close panel or exit full view'],
+          ].map(([key, text]) => (
+            <div className="row" key={key}>
+              {text}
+              <kbd>{key}</kbd>
+            </div>
+          ))}
+        </div>
+        <h3>About the model</h3>
+        <p>
+          A nearby place name comes from the local{' '}
+          <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">
+            GeoNames
+          </a>{' '}
+          index (cities5000, filtered and rounded under{' '}
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">
+            CC BY 4.0
+          </a>
+          ). The nearest listed place within 25 km is a reference point. The field itself is fictional.
+        </p>
+        <p>
+          This educational simulation uses a single rigid vehicle, one motor, estimated subsonic drag and
+          simplified fin steering. Dimensions and masses may be estimated on import. The example motors
+          are illustrative. Do not use R7 to validate a real launch.
+        </p>
+      </div>
+    </Dialog>
+  )
+}
+
+export function Settings({
+  close,
+  dark,
+  changeTheme,
+  view,
+  change,
+  reset,
+}: {
+  close: () => void
+  dark: boolean
+  changeTheme: (enabled: boolean) => void
+  view: View
+  change: (patch: Partial<View>) => void
+  reset: () => void
+}) {
+  return (
+    <Dialog title="Simulator settings" icon={<Settings2 />} close={close}>
+      <Toggle label="Dark theme" value={dark} change={changeTheme} />
+      <Toggle
+        label="Launch direction guide"
+        value={view.showGuide}
+        change={(showGuide) => change({ showGuide })}
+      />
+      <Toggle label="Flight path" value={view.showTrail} change={(showTrail) => change({ showTrail })} />
+      <PredictionSwitches view={view} change={change} />
+      <Toggle
+        label="Windsock on the field"
+        value={view.showWind}
+        change={(showWind) => change({ showWind })}
+      />
+      <div className="row settingReset">
+        <span>Restore the original setup and view</span>
+        <button className="outlined" onClick={reset}>
+          Restore defaults
+        </button>
+      </div>
+    </Dialog>
+  )
+}

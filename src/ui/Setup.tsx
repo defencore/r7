@@ -1,0 +1,697 @@
+import { memo, useEffect, useState, type ReactNode } from 'react'
+import {
+  Box,
+  ChevronDown,
+  ChevronRight,
+  CirclePause,
+  CirclePlay,
+  Crosshair,
+  Gamepad2,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Rocket,
+  SlidersHorizontal,
+  Trash2,
+  Wind,
+  X,
+} from 'lucide-react'
+import { Numeric, Parachute, Select, Slider, Thumbnail, Toggle } from './Fields'
+import { balloon, balloonHeight, compass, motorMatches, type Target } from '../flight/models'
+import { formatSite } from '../flight/site'
+import { PlaceName } from './PlaceName'
+import { motorProfile } from '../physics/motor'
+import type { Chute, Config, Motor, Vec } from '../types'
+import type { Recorder, Recording } from '../flight/recorder'
+import './siteLaunch.css'
+import './motor.css'
+import './servo.css'
+
+type Update = (patch: Partial<Config>) => void
+type SetupProps = {
+  rec: Recorder
+  motors: Motor[]
+  targets: Target[]
+  change: Update
+  changeTargets: (t: Target[]) => void
+  site: () => void
+  library: () => void
+  toggle: () => void
+  reset: () => void
+  hide: () => void
+}
+
+const grams = (kg: number) => +(kg * 1000).toFixed(2) + ' g'
+const mm = (metres: number) => +(metres * 1000).toFixed(2)
+
+const MotorDetails = memo(function MotorDetails({ config }: { config: Config }) {
+  const { rocket, motor } = config
+  const profile = motorProfile(motor)
+  const loaded = rocket.dryMass + motor.mass
+  const peak = +profile.peakThrust.toPrecision(6) + ' N'
+  return (
+    <>
+      <details className="motorDetails">
+        <summary title="Motor details">
+          <span>
+            Impulse <b>{+profile.totalImpulse.toPrecision(6)} N·s</b>
+          </span>
+          <span>
+            Peak <b>{peak}</b>
+          </span>
+          <ChevronDown className="chevron" aria-hidden="true" />
+        </summary>
+        <dl>
+          {[
+            ['Motor', motor.manufacturer + ' ' + motor.name],
+            ['Diameter × length', mm(motor.diameter) + ' × ' + mm(motor.length) + ' mm'],
+            ['Burn duration', profile.burnTime + ' s'],
+            ['Average thrust', +profile.averageThrust.toPrecision(6) + ' N'],
+            ['Peak thrust', peak + ' at ' + profile.peakTime + ' s'],
+            ['Propellant', grams(motor.propellant)],
+            ['Loaded motor', grams(motor.mass)],
+            ['Dry rocket', grams(rocket.dryMass)],
+            ['Launch mass', grams(loaded)],
+            ['Burnout mass', grams(loaded - motor.propellant)],
+          ].map(([label, value]) => (
+            <div className="row" key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
+      {rocket.motor && !motorMatches(rocket, motor) && (
+        <p className="warning motorMismatch" role="status">
+          Motor mismatch. The design specifies {rocket.motorManufacturer} {rocket.motor}
+          {rocket.motorDiameter && ` · Ø ${mm(rocket.motorDiameter)} mm`}
+          {rocket.motorLength && ` · ${mm(rocket.motorLength)} mm long`}.
+        </p>
+      )}
+    </>
+  )
+})
+
+function Launcher({ config: c, change, site }: { config: Config; change: Update; site: () => void }) {
+  return (
+    <>
+      <button className="outlined launchPoint" type="button" aria-haspopup="dialog" onClick={site}>
+        <MapPin />
+        <span>
+          <span className="row">
+            Launch point <PlaceName site={c} />
+          </span>
+          <small>{formatSite(c)}</small>
+        </span>
+        <ChevronRight />
+      </button>
+      <Select
+        label="Launch type"
+        options={[
+          ['rail', 'Launch rail'],
+          ['tube', 'Launch tube'],
+          ['free', 'Free launch'],
+          ['air', 'Air launch'],
+        ]}
+        value={c.launcher}
+        change={(launcher) => change({ launcher })}
+      />
+      {(c.launcher === 'rail' || c.launcher === 'tube') && (
+        <Numeric
+          label={c.launcher === 'rail' ? 'Rail length' : 'Tube length'}
+          unit="m"
+          value={c.railLength}
+          min={0.1}
+          max={20}
+          step={0.1}
+          change={(railLength) => change({ railLength })}
+        />
+      )}
+      {c.launcher === 'air' && (
+        <>
+          <Numeric
+            label="Start altitude"
+            unit="m"
+            value={c.airAltitude}
+            min={1}
+            max={5000}
+            change={(airAltitude) => change({ airAltitude })}
+          />
+          <Numeric
+            label="Initial speed"
+            unit="m/s"
+            value={c.airSpeed}
+            step={0.1}
+            max={500}
+            change={(airSpeed) => change({ airSpeed })}
+          />
+          <p className="note">Height above the field. Initial speed is along the rocket’s axis.</p>
+        </>
+      )}
+      <Slider
+        label="Launch angle"
+        value={c.elevation}
+        unit="°"
+        min={0}
+        max={90}
+        change={(elevation) => change({ elevation })}
+      />
+      <Slider
+        label="Azimuth"
+        value={c.azimuth}
+        unit="°"
+        max={360}
+        change={(azimuth) => change({ azimuth })}
+      />
+      <Toggle label="Ground surface" value={c.ground} change={(ground) => change({ ground })} />
+      {!c.ground && (
+        <p className="note">No surface or touchdown. Gravity and air resistance still apply.</p>
+      )}
+    </>
+  )
+}
+
+function Canopy({ name, chute, change }: { name: string; chute: Chute; change: (c: Chute) => void }) {
+  return (
+    <div className="subgroup">
+      <h4>{name}</h4>
+      <Numeric
+        label="Diameter"
+        unit="m"
+        value={chute.diameter}
+        min={0.05}
+        step={0.01}
+        max={20}
+        change={(diameter) => change({ ...chute, diameter })}
+      />
+      <Select
+        label="Deploy"
+        value={chute.trigger}
+        options={[
+          ['apogee', 'At apogee'],
+          ['timer', 'On timer'],
+          ['manual', 'On command'],
+          ['altitude', 'On descent'],
+        ]}
+        change={(trigger) => change({ ...chute, trigger })}
+      />
+      {chute.trigger === 'timer' && (
+        <Numeric
+          label="After launch"
+          unit="s"
+          value={chute.time}
+          step={0.1}
+          max={600}
+          change={(time) => change({ ...chute, time })}
+        />
+      )}
+      {chute.trigger === 'altitude' && (
+        <Numeric
+          label="Below altitude"
+          unit="m"
+          value={chute.altitude}
+          min={1}
+          change={(altitude) => change({ ...chute, altitude })}
+        />
+      )}
+    </div>
+  )
+}
+
+function Recovery({ config: c, change }: { config: Config; change: Update }) {
+  return (
+    <>
+      <Select
+        label="Parachutes"
+        options={[
+          ['off', 'None'],
+          ['single', 'Main only'],
+          ['dual', 'Drogue + main'],
+        ]}
+        value={c.recovery}
+        change={(recovery) =>
+          change({ recovery, main: { ...c.main, trigger: recovery === 'dual' ? 'altitude' : 'apogee' } })
+        }
+      />
+      {c.recovery === 'dual' && (
+        <Canopy name="Drogue" chute={c.drogue} change={(drogue) => change({ drogue })} />
+      )}
+      {c.recovery !== 'off' && (
+        <Canopy name="Main parachute" chute={c.main} change={(main) => change({ main })} />
+      )}
+      {c.recovery === 'dual' && (
+        <p className="note">
+          The main replaces the drogue. If both triggers fire together, only the main opens.
+        </p>
+      )}
+    </>
+  )
+}
+
+function ServoSettings({ run, change }: { run: Recording; change: Update }) {
+  const { servo, finLimit } = run.config
+  const mode = run.physicsVersion < 5 ? 'instant' : servo.model
+  const travel = (2 * finLimit) / servo.speed
+  return (
+    <div className="subgroup servoSettings">
+      <Select
+        label="Servo model"
+        options={[
+          ['rate', 'Rate limited'],
+          ['delay', 'Rate + delay'],
+          ['instant', 'Instant'],
+        ]}
+        value={mode}
+        change={(model) => change({ servo: { ...servo, model } })}
+      />
+      {mode === 'instant' ? (
+        <p className="note">Fins follow commands immediately.</p>
+      ) : (
+        <>
+          <Slider
+            label="Servo speed"
+            value={servo.speed}
+            unit="°/s"
+            min={1}
+            max={1800}
+            change={(speed) => change({ servo: { ...servo, speed } })}
+          />
+          {mode === 'delay' && (
+            <Slider
+              label="Command delay"
+              value={servo.delayMs}
+              unit="ms"
+              min={0}
+              max={1000}
+              step={10}
+              change={(ms) => change({ servo: { ...servo, delayMs: Math.round(ms / 10) * 10 } })}
+            />
+          )}
+          <div className="servoTiming">
+            {mode === 'delay' && (
+              <div className="row">
+                <span>Delay before motion</span>
+                <b>{servo.delayMs} ms</b>
+              </div>
+            )}
+            <div className="row">
+              <span>
+                Full travel · −{finLimit}° to +{finLimit}°
+              </span>
+              <b>≈ {travel < 1 ? Math.round(travel * 1000) + ' ms' : +travel.toFixed(2) + ' s'}</b>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Guidance({ run, change }: { run: Recording; change: Update }) {
+  const c = run.config
+  const available = c.rocket.fins.filter((f) => f.freeform)
+  if (!available.length)
+    return (
+      <p className="note">
+        This design has no Freeform Fin Sets. Choose a compatible model in the library to steer.
+      </p>
+    )
+  const setPoints = (list: Vec[]) => change({ waypoints: list })
+  return (
+    <>
+      <Select
+        label="Control"
+        options={[
+          ['off', 'Unguided'],
+          ['manual', 'Manual'],
+          ['waypoints', 'Waypoints'],
+        ]}
+        value={c.control}
+        change={(control) => change({ control })}
+      />
+      {c.control !== 'off' && (
+        <>
+          <Slider
+            label="Fin limit (±)"
+            unit="°"
+            min={1}
+            max={60}
+            value={c.finLimit}
+            change={(finLimit) => change({ finLimit })}
+          />
+          <ServoSettings run={run} change={change} />
+          <h4>Freeform Fin Sets</h4>
+          {available.map((f) => (
+            <label className="check" key={f.id}>
+              <input
+                type="checkbox"
+                checked={c.finIds.includes(f.id)}
+                onChange={(e) =>
+                  change({
+                    finIds: e.currentTarget.checked
+                      ? [...c.finIds, f.id]
+                      : c.finIds.filter((id) => id !== f.id),
+                  })
+                }
+              />
+              {f.name} · {f.count} fins
+            </label>
+          ))}
+          {!c.finIds.length && (
+            <p className="note warning">Select at least one set to enable steering.</p>
+          )}
+        </>
+      )}
+      {c.control === 'manual' && (
+        <p className="note">
+          W/S pitch, A/D turn and Q/E roll as seen from the tail. On the flight panel, choose Fins to
+          steer while holding a key or Angle hold to change the target by one step per tap. The number
+          keys select fin power or step size.
+        </p>
+      )}
+      {c.control === 'waypoints' && (
+        <>
+          <p className="note">
+            Coordinates in meters from launch. Set east, altitude and north in flight order.
+          </p>
+          <div className="waypoints">
+            <div className="point">
+              <span>#</span>
+              <span>East</span>
+              <span>Alt.</span>
+              <span>North</span>
+            </div>
+            {c.waypoints.map((wp, i) => (
+              <div className="point" key={i}>
+                <span>{i + 1}</span>
+                {(['x', 'y', 'z'] as const).map((axis, j) => (
+                  <Numeric
+                    key={axis}
+                    compact
+                    label={'Point ' + (i + 1) + ' ' + ['east', 'altitude', 'north'][j]}
+                    min={j === 1 ? 1 : -10000}
+                    value={j === 2 ? -wp[axis] : wp[axis]}
+                    change={(num) =>
+                      setPoints(
+                        c.waypoints.map((item, k) =>
+                          i === k ? { ...item, [axis]: j === 2 ? -num : num } : item,
+                        ),
+                      )
+                    }
+                  />
+                ))}
+                <button
+                  className="iconBtn"
+                  aria-label={'Delete point ' + (i + 1)}
+                  onClick={() => setPoints(c.waypoints.filter((_, k) => k !== i))}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="outlined"
+            onClick={() =>
+              setPoints([
+                ...c.waypoints,
+                { x: (c.waypoints.at(-1)?.x ?? 0) + 20, y: (c.waypoints.at(-1)?.y ?? 0) + 50, z: 0 },
+              ])
+            }
+          >
+            <Plus />
+            Add waypoint
+          </button>
+        </>
+      )}
+    </>
+  )
+}
+
+function SkyTargets({ targets, change }: { targets: Target[]; change: (t: Target[]) => void }) {
+  return (
+    <>
+      {targets.map((a, i) => {
+        const update = (patch: Partial<Target>) =>
+          change(targets.map((t) => (t === a ? { ...a, ...patch } : t)))
+        return (
+          <div key={a.id} className="subgroup">
+            <div className="row">
+              <h4>
+                <i style={{ background: a.color }} />
+                Balloon {i + 1}
+              </h4>
+              <button
+                type="button"
+                aria-label={'Remove balloon ' + (i + 1)}
+                className="iconBtn"
+                onClick={() => change(targets.filter((t) => t !== a))}
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+            <Select
+              label="Movement"
+              value={a.motion}
+              options={[
+                ['steady', 'Constant'],
+                ['random', 'Random'],
+              ]}
+              change={(motion) => update({ motion })}
+            />
+            <Numeric
+              label="Altitude"
+              unit="m"
+              min={balloonHeight / 2}
+              value={a.altitude}
+              change={(altitude) => update({ altitude })}
+            />
+            <Numeric
+              label="Speed"
+              unit="m/s"
+              max={80}
+              value={a.speed}
+              step={0.1}
+              change={(speed) => update({ speed })}
+            />
+            <Numeric
+              label="Bearing"
+              unit="°"
+              max={360}
+              value={a.bearing}
+              change={(bearing) => update({ bearing })}
+            />
+            <Numeric
+              label="East"
+              unit="m"
+              min={-10000}
+              value={a.east}
+              change={(east) => update({ east })}
+            />
+            <Numeric
+              label="North"
+              unit="m"
+              min={-10000}
+              value={a.north}
+              change={(north) => update({ north })}
+            />
+          </div>
+        )
+      })}
+      <button
+        type="button"
+        className="outlined"
+        onClick={() => change([...targets, balloon(targets.length)])}
+      >
+        <Plus />
+        Add balloon
+      </button>
+      <p className="note">
+        Balloons are 20 m tall. Altitude refers to the center, and their motion follows the simulation
+        clock. Contact with the rocket pops a balloon and adds an event to the flight log.
+      </p>
+    </>
+  )
+}
+
+export function Setup({
+  site,
+  rec,
+  motors,
+  targets,
+  change,
+  changeTargets,
+  library,
+  toggle,
+  reset,
+  hide,
+}: SetupProps) {
+  const [open, setOpen] = useState<string[]>(() => {
+    try {
+      const items = JSON.parse(localStorage.getItem('r7.sections') ?? 'null')
+      if (Array.isArray(items)) return items
+    } catch {}
+    return ['Launch setup']
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem('r7.sections', JSON.stringify(open))
+    } catch {}
+  }, [open])
+  const c = rec.run.config
+  const { started, playing, complete, reviewing } = rec
+  function section(title: string, icon: ReactNode, body: ReactNode, status?: string) {
+    const expanded = open.includes(title)
+    return (
+      <section className="setupGroup">
+        <button
+          type="button"
+          className="groupHeader"
+          onClick={(e) => {
+            setOpen(expanded ? open.filter((x) => x !== title) : [...open, title])
+            const el = e.currentTarget.parentElement!
+            if (!expanded)
+              requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+          }}
+          aria-expanded={expanded}
+        >
+          {icon}
+          <span>{title}</span>
+          {!expanded && status && <small>{status}</small>}
+          <ChevronDown className={'chevron' + (expanded ? ' up' : '')} />
+        </button>
+        {expanded && (
+          <fieldset disabled={started} className="groupBody">
+            {body}
+          </fieldset>
+        )}
+      </section>
+    )
+  }
+  const launchLabel = !started
+    ? 'Launch'
+    : playing
+      ? 'Pause'
+      : complete && !reviewing
+        ? 'Replay'
+        : 'Resume'
+  return (
+    <aside className="sidebar">
+      <div className="setupScroll">
+        <section className="modelGroup">
+          <div className="row">
+            <h3>
+              <Box />
+              Rocket model
+            </h3>
+            <button className="iconBtn hideSetup" aria-label="Close setup" onClick={hide}>
+              <X />
+            </button>
+          </div>
+          <button className="modelCard" onClick={library}>
+            <Thumbnail rocket={c.rocket} />
+            <span>
+              <b>{c.rocket.name}</b>
+              <small>
+                {Math.round(c.rocket.length * 1000)} mm <i />{' '}
+                {Math.round((c.rocket.dryMass + c.motor.mass) * 1000)} g
+              </small>
+            </span>
+            <ChevronRight />
+          </button>
+          <fieldset disabled={started}>
+            <Select
+              label="Motor"
+              value={c.motor.id}
+              options={motors.map((m) => [m.id, m.manufacturer + ' ' + m.name])}
+              change={(id) => change({ motor: motors.find((m) => m.id === id)! })}
+            />
+          </fieldset>
+          <MotorDetails config={c} />
+        </section>
+        {section(
+          'Launch setup',
+          <SlidersHorizontal />,
+          <Launcher config={c} change={change} site={site} />,
+          c.elevation + '° · ' + c.azimuth + '° ' + compass(c.azimuth),
+        )}
+        {section(
+          'Field & wind',
+          <Wind />,
+          <>
+            <button className="outlined" onClick={site}>
+              <MapPin />
+              Set launch point
+            </button>
+            <span className="note">{formatSite(c)}</span>
+            <Numeric
+              label="Field elevation"
+              value={c.siteAltitude}
+              unit="m"
+              min={-500}
+              max={9000}
+              change={(siteAltitude) => change({ siteAltitude })}
+            />
+            <p className="note">Above sea level. Affects air density.</p>
+            <Slider
+              label="Wind speed"
+              unit="m/s"
+              value={c.windSpeed}
+              max={30}
+              step={0.1}
+              change={(windSpeed) => change({ windSpeed })}
+            />
+            <Slider
+              label="Wind direction"
+              unit="°"
+              value={c.windAzimuth}
+              max={360}
+              change={(windAzimuth) => change({ windAzimuth })}
+            />
+            <p className="note">
+              Wind blows toward {compass(c.windAzimuth)}. Bearings run clockwise from north.
+            </p>
+          </>,
+          c.windSpeed + ' m/s ' + compass(c.windAzimuth),
+        )}
+        {section(
+          'Recovery',
+          <Parachute />,
+          <Recovery config={c} change={change} />,
+          { off: 'Off', single: 'Single', dual: 'Dual' }[c.recovery],
+        )}
+        {section(
+          'Guidance',
+          <Gamepad2 />,
+          <Guidance run={rec.run} change={change} />,
+          { off: 'Off', manual: 'Manual', waypoints: 'Waypoints' }[c.control],
+        )}
+        {section(
+          'Sky targets',
+          <Crosshair />,
+          <SkyTargets targets={targets} change={changeTargets} />,
+          String(targets.length),
+        )}
+      </div>
+      <div className="actions">
+        {started && (
+          <button
+            className="outlined newFlight"
+            onClick={reset}
+            title="New flight"
+            aria-label="New flight"
+          >
+            <RotateCcw size={19} />
+            {complete && !reviewing ? 'New flight' : null}
+          </button>
+        )}
+        <button className="launch" aria-label={launchLabel} onClick={toggle}>
+          {started ? playing ? <CirclePause /> : <CirclePlay /> : <Rocket />}
+          {launchLabel}
+          {!started && <kbd aria-hidden="true">Space</kbd>}
+        </button>
+      </div>
+    </aside>
+  )
+}

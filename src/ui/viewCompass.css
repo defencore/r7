@@ -1,0 +1,186 @@
+.viewCompass {
+  position: absolute;
+  pointer-events: none;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(670px, 100% - 430px);
+  height: 66px;
+  container: compass / inline-size;
+  overflow: hidden;
+  background: linear-gradient(#07162cc9, #0919328a 44%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px #020e22bd;
+}
+.viewport:has(.instruments) .viewCompass {
+  width: min(670px, 100% - 580px);
+}
+.compassTape {
+  --step: clamp(31px, 9.6cqw, 58px);
+  display: flex;
+  width: max-content;
+  position: absolute;
+  left: 50%;
+  top: 0;
+  height: 34px;
+  border-bottom: 1px solid #d5ecff59;
+}
+.compassTick {
+  position: relative;
+  width: var(--step);
+  color: #e0ebfa;
+  font-size: 12px;
+  font-weight: 550;
+}
+.compassTick span {
+  position: absolute;
+  transform: translateX(-50%);
+  bottom: 12px;
+  line-height: 1;
+}
+.compassPoint {
+  font-size: 16px;
+  color: white;
+  font-weight: 700;
+}
+.compassTick::before,
+.compassTick::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 7px;
+  background: currentColor;
+}
+.compassPoint::before {
+  height: 10px;
+  width: 2px;
+  left: -1px;
+}
+.compassTick::after {
+  height: 4px;
+  left: calc(var(--step) / 3);
+  box-shadow: calc(var(--step) / 3) 0 currentColor;
+  opacity: 0.66;
+}
+.compassBearing {
+  position: absolute;
+  top: 41px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #091a32ba;
+  font-size: 14px;
+  color: #ffb37f;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.045em;
+}
+.compassBearing::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-bottom: 7px solid #ff995b;
+  border-top: 0;
+}
+@container flight (width < 960px) {
+  .viewTools .mountLock {
+    width: 38px;
+    padding: 0;
+  }
+  .viewTools .mountLock span {
+    display: none;
+  }
+  .viewport:has(.instruments) .viewCompass {
+    width: calc(100% - 470px);
+  }
+}
+@container flight (width < 760px) {
+  .viewCompass {
+    width: calc(100% - 330px);
+    height: 54px;
+  }
+  .viewport:has(.instruments) .viewCompass {
+    width: calc(100% - 374px);
+  }
+  .viewTools {
+    gap: 6px;
+  }
+  .viewTools .mountLock,
+  .viewTools .expand {
+    width: 34px;
+    height: 34px;
+  }
+  .viewTools .camera {
+    height: 34px;
+    gap: 4px;
+    padding: 0 7px;
+  }
+  .viewTools .camera svg:first-child {
+    display: none;
+  }
+  .compassTape {
+    height: 28px;
+  }
+  .compassTick {
+    font-size: 10px;
+  }
+  .compassPoint {
+    font-size: 13px;
+  }
+  .compassTick span {
+    bottom: 11px;
+  }
+  .compassBearing {
+    top: 35px;
+    font-size: 12px;
+  }
+}
+@container flight (width < 545px) {
+  .viewCompass {
+    width: calc(100% - 200px);
+  }
+  .viewport:has(.instruments) .viewCompass {
+    width: calc(100% - 260px);
+  }
+  .viewTools .camera {
+    width: 34px;
+    padding: 0;
+  }
+  .viewTools .camera svg:first-child {
+    display: block;
+  }
+  .viewTools .camera :is(span, svg:last-of-type) {
+    display: none;
+  }
+  .overlayTop .state {
+    font-size: 11px;
+    padding-inline: 6px;
+    gap: 6px;
+  }
+}
+@media (max-height: 540px) {
+  /* On landscape phones the expanded map normally fills the whole view. */
+  .viewCompass ~ .fieldMap.mapOpen {
+    max-height: calc(100% - 78px);
+  }
+}
+
+@container flight (width < 350px) {
+  .viewTools .camera,
+  .viewTools .mountLock,
+  .viewTools .expand {
+    width: 30px;
+  }
+  .viewTools {
+    gap: 4px;
+  }
+  .viewport:has(.instruments) .viewCompass {
+    width: calc(100% - 224px);
+  }
+}

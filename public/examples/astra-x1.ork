@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.10" creator="R7">
+  <rocket>
+    <name>Astra X1</name>
+    <id>bfad7500-5e65-4718-8ac3-20fee3000000</id>
+    <designer>R7</designer>
+    <motorconfiguration configid="bfad7500-5e65-4718-8ac3-20fee3000009" default="true">
+      <stage number="0" active="true"/>
+    </motorconfiguration>
+    <subcomponents>
+      <stage>
+        <name>Sustainer</name>
+        <id>bfad7500-5e65-4718-8ac3-20fee3000008</id>
+        <subcomponents>
+          <nosecone>
+            <name>Nose cone</name>
+            <id>bfad7500-5e65-4718-8ac3-20fee3000001</id>
+            <overridemass>0.031</overridemass>
+            <overridesubcomponentsmass>false</overridesubcomponentsmass>
+            <appearance><paint red="244" green="83" blue="26" alpha="255"/><shine>0.4</shine></appearance>
+            <material type="bulk" density="170" group="Woods">Balsa</material>
+            <length>0.18</length>
+            <thickness>filled</thickness>
+            <shape>ogive</shape>
+            <aftradius>0.0275</aftradius>
+          </nosecone>
+          <bodytube>
+            <name>Body tube</name>
+            <id>bfad7500-5e65-4718-8ac3-20fee3000002</id>
+            <overridemass>0.072</overridemass>
+            <overridesubcomponentsmass>false</overridesubcomponentsmass>
+            <appearance><paint red="248" green="249" blue="250" alpha="255"/></appearance>
+            <material type="bulk" density="680" group="PaperProducts">Cardboard</material>
+            <length>0.67</length>
+            <thickness>0.001</thickness>
+            <radius>0.0275</radius>
+            <subcomponents>
+              <parachute>
+                <name>Main parachute</name>
+                <id>bfad7500-5e65-4718-8ac3-20fee3000003</id>
+                <axialoffset method="top">0.041</axialoffset>
+                <overridemass>0.021</overridemass>
+                <overridesubcomponentsmass>false</overridesubcomponentsmass>
+                <packedlength>0.085</packedlength>
+                <packedradius>0.0198</packedradius>
+                <material type="surface" density="0.067" group="Fabrics">Ripstop nylon</material>
+                <deployevent>apogee</deployevent>
+                <diameter>0.62</diameter>
+                <linecount>6</linecount>
+                <linelength>0.62</linelength>
+              </parachute>
+              <masscomponent>
+                <name>Avionics</name>
+                <id>bfad7500-5e65-4718-8ac3-20fee3000004</id>
+                <axialoffset method="top">0.1855</axialoffset>
+                <packedlength>0.085</packedlength>
+                <packedradius>0.01925</packedradius>
+                <mass>0.018</mass>
+              </masscomponent>
+              <innertube>
+                <name>Motor mount</name>
+                <id>bfad7500-5e65-4718-8ac3-20fee3000005</id>
+                <axialoffset method="top">0.575</axialoffset>
+                <overridemass>0.012</overridemass>
+                <overridesubcomponentsmass>false</overridesubcomponentsmass>
+                <material type="bulk" density="680" group="PaperProducts">Cardboard</material>
+                <length>0.095</length>
+                <outerradius>0.0126</outerradius>
+                <thickness>0.0006</thickness>
+                <motormount>
+                  <ignitionevent>automatic</ignitionevent>
+                  <motor configid="bfad7500-5e65-4718-8ac3-20fee3000009">
+                    <manufacturer>R7</manufacturer>
+                    <designation>E15</designation>
+                    <diameter>0.024</diameter>
+                    <length>0.095</length>
+                    <delay>5</delay>
+                  </motor>
+                </motormount>
+              </innertube>
+              <freeformfinset>
+                <name>Tail fins</name>
+                <id>bfad7500-5e65-4718-8ac3-20fee3000006</id>
+                <axialoffset method="top">0.485</axialoffset>
+                <overridemass>0.027</overridemass>
+                <overridesubcomponentsmass>false</overridesubcomponentsmass>
+                <appearance><paint red="244" green="83" blue="26" alpha="255"/><shine>0.4</shine></appearance>
+                <material type="bulk" density="170" group="Woods">Balsa</material>
+                <fincount>4</fincount>
+                <thickness>0.003</thickness>
+                <rotation>0</rotation>
+                <finpoints>
+                  <point x="0" y="0"/>
+                  <point x="0.099" y="0.09"/>
+                  <point x="0.171" y="0.09"/>
+                  <point x="0.171" y="0"/>
+                </finpoints>
+              </freeformfinset>
+              <freeformfinset>
+                <name>Trim fins</name>
+                <id>bfad7500-5e65-4718-8ac3-20fee3000007</id>
+                <axialoffset method="top">0.111</axialoffset>
+                <overridemass>0.004</overridemass>
+                <overridesubcomponentsmass>false</overridesubcomponentsmass>
+                <appearance><paint red="244" green="83" blue="26" alpha="255"/><shine>0.4</shine></appearance>
+                <material type="bulk" density="170" group="Woods">Balsa</material>
+                <fincount>4</fincount>
+                <thickness>0.003</thickness>
+                <rotation>0</rotation>
+                <finpoints>
+                  <point x="0" y="0"/>
+                  <point x="0.032" y="0.024"/>
+                  <point x="0.054" y="0.024"/>
+                  <point x="0.054" y="0"/>
+                </finpoints>
+              </freeformfinset>
+            </subcomponents>
+          </bodytube>
+        </subcomponents>
+      </stage>
+    </subcomponents>
+  </rocket>
+</openrocket>

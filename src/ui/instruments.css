@@ -1,0 +1,85 @@
+.attitudeCue {
+  position: absolute;
+  left: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  color: white;
+  filter: drop-shadow(0 1px 4px #10223e30);
+}
+.attitudeCue svg {
+  display: block;
+  width: 100px;
+  height: 100px;
+}
+.attitudeCue div {
+  background: #142d48dc;
+  border: 1px solid #ffffff42;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.viewport .horizon {
+  width: 280px;
+  height: 220px;
+  filter: drop-shadow(0 1px 1px #061f46a8) drop-shadow(0 0 2px #061f463d);
+}
+@media (max-width: 850px), (max-height: 650px) {
+  .attitudeCue {
+    left: 12px;
+  }
+  .attitudeCue svg {
+    width: 82px;
+    height: 82px;
+  }
+}
+@media (max-width: 550px), (max-height: 510px) {
+  .attitudeCue {
+    left: 8px;
+  }
+  .attitudeCue svg {
+    width: 70px;
+    height: 70px;
+  }
+  .attitudeCue div {
+    font-size: 10px;
+    padding: 2px 5px;
+  }
+  .viewport .horizon {
+    width: 185px;
+    height: auto;
+  }
+  .viewport:has(.touchdown) .attitudeCue {
+    top: 58%;
+  }
+}
+.attitudeCue .cuePitch {
+  font-size: 11px;
+  letter-spacing: 0.25px;
+}
+@media (max-width: 550px) {
+  .attitudeCue .cuePitch {
+    font-size: 10px;
+  }
+}
+@media (max-height: 750px) and (min-width: 701px) {
+  .viewport:has(.touchdown) .attitudeCue {
+    top: 59%;
+  }
+}
+@media (max-height: 550px) {
+  .attitudeCue {
+    top: 48%;
+    left: 14px;
+  }
+  .viewport:has(.touchdown) .attitudeCue,
+  .viewport:has(.deploy) .attitudeCue {
+    left: 145px;
+  }
+}

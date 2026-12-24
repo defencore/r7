@@ -1,0 +1,154 @@
+import type { AngleTarget, Config, Frame, Motor, Rocket } from '../types.ts'
+import { CURRENT_PHYSICS } from '../physics/index.ts'
+import { defaultServo } from '../physics/servo.ts'
+import { appendFrame, createRecording, emptyInput, Recorder, type Recording } from './recorder.ts'
+import { defaultSite, moveOnMap } from './site.ts'
+import type { View } from '../scene/camera.ts'
+
+const key = 'r7.session.v1'
+type Library = { rockets: Rocket[]; motors: Motor[] }
+type StoredRun = Pick<Recording, 'id' | 'targets' | 'inputs'> & {
+  version?: number
+  config: Omit<
+    Config,
+    'rocket' | 'motor' | 'siteLatitude' | 'siteLongitude' | 'ground' | 'siteAltitude' | 'servo'
+  > & {
+    rocket: string
+    motor: string
+    siteLatitude?: number
+    siteLongitude?: number
+    ground?: boolean
+    siteAltitude?: number
+    servo?: Config['servo']
+  }
+  initialPower: number
+  initialAim?: AngleTarget
+  initialFins?: Pick<Frame, 'pitch' | 'yaw' | 'roll' | 'servo'>
+  count: number
+}
+interface StoredSession {
+  current: StoredRun
+  previous: StoredRun[]
+  cursor: number
+  rate: number
+  power: number
+  angleStep?: number
+  aim?: AngleTarget
+  view: View
+}
+
+function compact(run: Recording): StoredRun {
+  const { config, targets, inputs, id } = run
+  const { pitch, yaw, roll, servo } = run.frames[0]
+  return {
+    version: run.physicsVersion,
+    config: { ...config, rocket: config.rocket.id, motor: config.motor.id },
+    targets,
+    inputs,
+    id,
+    initialPower: run.frames[0].power,
+    initialAim: run.frames[0].aim,
+    initialFins: id && servo ? { pitch, yaw, roll, servo } : undefined,
+    count: run.frames.length,
+  }
+}
+
+function rebuild(data: StoredRun, library: Library): Recording | undefined {
+  const rocket = library.rockets.find((r) => r.id === data.config.rocket)
+  const motor = library.motors.find((m) => m.id === data.config.motor)
+  if (!rocket || !motor || !Array.isArray(data.inputs) || data.count > 60001 || data.count < 1) return
+  // Recordings made before geographic coordinates only have offsets in the atlas.
+  const { siteEast = 0, siteNorth = 0, siteLatitude, siteLongitude } = data.config
+  const site =
+    typeof siteLatitude === 'number' &&
+    Math.abs(siteLatitude) <= 90 &&
+    typeof siteLongitude === 'number' &&
+    Math.abs(siteLongitude) <= 180
+      ? { siteEast, siteNorth, siteLatitude, siteLongitude }
+      : moveOnMap(defaultSite, siteEast, siteNorth)
+  // Never recalculate an existing flight with a newer motion model.
+  // A setup waiting on the pad, however, starts with the current integrator.
+  const version = data.id ? (data.version ?? 2) : CURRENT_PHYSICS
+  const physicsVersion = version < 3 ? 2 : version === 3 || version === 4 ? version : CURRENT_PHYSICS
+  const config = {
+    ...data.config,
+    ...site,
+    rocket,
+    motor,
+    ground: data.config.ground ?? true,
+    siteAltitude: data.config.siteAltitude ?? 0,
+    servo: data.config.servo ?? { ...defaultServo },
+  }
+  const run = createRecording(config, data.targets, physicsVersion)
+  run.id = data.id
+  run.frames[0].power = data.initialPower ?? 1
+  if (data.initialAim) run.frames[0].aim = data.initialAim
+  if (physicsVersion >= 5 && data.initialFins) {
+    const { pitch, yaw, roll, servo } = data.initialFins
+    Object.assign(run.frames[0], { pitch, yaw, roll, servo })
+  }
+  run.inputs =
+    data.version === undefined ? data.inputs.map((i) => ({ ...i, legacyAxes: true })) : data.inputs
+  let next = 0,
+    input = emptyInput()
+  for (let index = 0; index < data.count - 1; index++) {
+    if (run.inputs[next]?.index === index) input = run.inputs[next++]
+    if (appendFrame(run, input).landed) break
+  }
+  return run
+}
+
+export function sessionData(rec: Recorder, view: View): StoredSession {
+  return {
+    current: compact(rec.run),
+    previous: rec.saved
+      .filter((r) => r !== rec.run)
+      .slice(0, 5)
+      .map(compact),
+    cursor: rec.index,
+    rate: rec.rate,
+    power: rec.input.power,
+    angleStep: rec.angleStep,
+    aim: rec.input.aim,
+    view,
+  }
+}
+
+export function resume(data: StoredSession, library: Library) {
+  const current = rebuild(data.current, library)
+  if (!current) return
+  const previous = data.previous
+    .slice(0, 5)
+    .map((d) => rebuild(d, library))
+    .filter((r): r is Recording => !!r)
+  const rec = new Recorder(current.config, current.targets)
+  const cursor = Number.isInteger(data.cursor) ? data.cursor : current.frames.length - 1
+  rec.restore(current, previous, cursor)
+  rec.rate = data.rate
+  rec.input.power = data.power
+  rec.angleStep = data.angleStep ?? rec.angleStep
+  if (data.aim && current.config.control === 'manual') rec.input.aim = data.aim
+  return { rec, view: data.view }
+}
+
+export function readSession(library: Library) {
+  try {
+    const data = localStorage.getItem(key)
+    if (data) return resume(JSON.parse(data), library)
+  } catch {
+    /* Storage can be unavailable. */
+  }
+}
+
+export function saveSession(rec: Recorder, view: View) {
+  const data = sessionData(rec, view)
+  for (;;) {
+    try {
+      localStorage.setItem(key, JSON.stringify(data))
+      return true
+    } catch {
+      if (!data.previous.length) return false
+      data.previous.pop()
+    }
+  }
+}

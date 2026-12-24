@@ -1,0 +1,31 @@
+.finAxes.angleReadings {
+  container-type: inline-size;
+  padding-left: 7px;
+  margin-left: 2px;
+}
+.angleReadings .finLegend,
+.angleReadings .finAxis {
+  display: grid;
+  grid-template-columns: 30% 35% 35%;
+  gap: 0;
+}
+.angleReadings .finLegend {
+  font-size: clamp(8px, 7cqi, 9px);
+}
+.angleReadings .finLegend svg {
+  margin-left: 0;
+}
+.angleReadings .finLegend span {
+  justify-content: end;
+}
+.angleReadings .finLegend span::before {
+  display: none;
+}
+.angleReadings .finAxis {
+  font-size: clamp(9px, 7.8cqi, 11px);
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+.angleReadings .finAxis b + b {
+  color: var(--peak);
+}

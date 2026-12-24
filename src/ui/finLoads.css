@@ -1,0 +1,472 @@
+.manualPanel.finConsole {
+  --ink: #fff;
+  --secondary: #d4dfec;
+  --muted: #bdcde0;
+  --edge: #ffffff36;
+  --line: #ffffff25;
+  --field: #ffffff0f;
+  --soft: #ffffff0c;
+  --selected: #f588421f;
+  --selected-ink: #ffb288;
+  --peak: #ffa16c;
+  --orange: #ff9960;
+  --on-orange: #081329;
+  color-scheme: dark;
+  color: var(--ink);
+  background: linear-gradient(165deg, #122849bc, #091933d9 58%, #060e20eb);
+  box-shadow: 0 4px 18px #06143230;
+  backdrop-filter: blur(6px);
+  border: 1px solid #ffffff45;
+  border-radius: 13px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 14px;
+  width: 354px;
+  max-width: calc(100% - 72px);
+  padding: 8px 11px 10px;
+}
+.finConsole .manualInfo {
+  min-width: 0;
+}
+.manualInfo .manualSettings .selectField:first-child {
+  flex: 1;
+}
+.manualSettings .selectField:first-child select {
+  width: 100%;
+}
+.angleStatus {
+  align-items: center;
+  min-height: 26px;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.angleStatus button {
+  padding: 4px 7px;
+  border-radius: 5px;
+  color: var(--peak);
+  background: #ffa16c14;
+  border: 1px solid #ffa16c50;
+}
+.angleStatus button:hover {
+  background: #ffa16c2b;
+}
+.finConsole .keypad button:not(:disabled):active {
+  color: var(--on-orange);
+  background: var(--orange);
+}
+.finStatus {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+.finConsole .keypad button:not(:disabled, [aria-pressed='true']):hover {
+  background: #ffffff22;
+}
+.liveFinLoads {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.loadToggle {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  width: 100%;
+  gap: 4px;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px #030c1f85;
+}
+.finConsole:has(.keypad) .loadToggle {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.loadToggle .metric {
+  --size: 90px;
+}
+.loadToggle .statPeak {
+  gap: 3px;
+}
+.finAxes {
+  display: grid;
+  gap: 5px;
+  margin-left: 5px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+.finLegend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+.finLegend span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.finLegend span::before {
+  content: '';
+  width: 8px;
+  height: 3px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.finLegend span + span {
+  color: var(--peak);
+}
+.finLegend span + span::before {
+  width: 2px;
+  height: 9px;
+}
+.finLegend svg {
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  color: var(--muted);
+}
+.loadToggle[aria-expanded='true'] .finLegend svg {
+  transform: rotate(180deg);
+}
+.loadToggle:hover .finLegend svg {
+  color: var(--peak);
+}
+.finAxis {
+  display: grid;
+  grid-template-columns: 28px 1fr 34px;
+  gap: 6px;
+  align-items: center;
+  color: var(--secondary);
+  text-transform: capitalize;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 500;
+}
+.finAxis b {
+  text-align: right;
+  color: var(--ink);
+  font-weight: 650;
+}
+.finTrack {
+  position: relative;
+  background: #ffffff38;
+  height: 4px;
+  border-radius: 1px;
+}
+.finTrack i {
+  position: absolute;
+  height: 100%;
+  background: white;
+}
+.finTrack::before,
+.finTrack em {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 1px;
+  height: 8px;
+  background: #ffffff99;
+}
+.finTrack em {
+  width: 2px;
+  height: 10px;
+  background: var(--peak);
+  box-shadow: 0 0 1px #081329;
+}
+.loadSummary {
+  display: flex;
+  gap: 8px;
+  justify-content: space-around;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+  background: var(--soft);
+  padding: 8px;
+  margin: 0 0 8px;
+  border-radius: 7px;
+}
+.loadSummary b {
+  color: var(--ink);
+  padding-left: 3px;
+}
+.finTable td:not(:first-child) {
+  white-space: nowrap;
+}
+.finTable .mostLoaded td:nth-child(3),
+.finDetails .mostLoaded {
+  color: var(--selected-ink);
+  background: var(--selected);
+  font-weight: 700;
+}
+.finTable th:nth-child(3),
+.finTable td:nth-child(3) {
+  width: 24%;
+}
+.finPeak {
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  justify-content: end;
+  color: var(--trace-altitude, #305a8d);
+}
+.finPeak small {
+  min-width: 46px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.finPeak:hover {
+  text-decoration: underline;
+}
+.finDetails {
+  max-height: clamp(52px, 100cqh - 414px, 148px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-bottom: 6px;
+}
+.finDetails th,
+.finDetails td {
+  font-size: 11px;
+  padding: 3px 2px;
+  line-height: 1.25;
+}
+.finDetails td:not(:first-child) {
+  width: 19%;
+  min-width: 50px;
+  white-space: nowrap;
+}
+.finDetails td:first-child {
+  min-width: 54px;
+  overflow-wrap: anywhere;
+}
+.finDetails small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+.finDetails .loadSummary {
+  font-size: 11px;
+  gap: 3px;
+  padding: 4px 2px;
+  margin: 0;
+  text-align: center;
+}
+.finDetails .loadSummary b {
+  display: inline;
+  padding: 0;
+}
+/* Center the instrument in the gap above the console, clearing the
+   deployment buttons. Only the globe shrinks when space is tight. */
+.viewport:has(.manualPanel) .attitudeCue {
+  --clearance: 68px;
+  grid-row: 1 / 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  top: var(--clearance);
+  bottom: 8px;
+  height: fit-content;
+  max-height: calc(100% - var(--clearance) - 8px);
+  margin-block: auto;
+  transform: none;
+}
+.viewport:has(.manualPanel):has(.deploy) .attitudeCue {
+  --clearance: 115px;
+}
+.viewport:has(.manualPanel) .attitudeCue svg {
+  flex-shrink: 1;
+  min-height: 0;
+}
+@container flight (max-height: 600px) {
+  .viewport:has(.finDetails) .attitudeCue {
+    gap: 3px;
+  }
+  .viewport:has(.finDetails) .attitudeCue svg {
+    width: 74px;
+    height: 74px;
+  }
+}
+@container flight (max-height: 510px) {
+  .finDetails {
+    max-height: clamp(49px, 100cqh - 352px, 115px);
+    margin-bottom: 3px;
+  }
+  .finDetails th,
+  .finDetails td {
+    font-size: 10px;
+    padding: 2px 1px;
+  }
+  .viewport:has(.finDetails) .attitudeCue div {
+    font-size: 10px;
+    padding: 2px 5px;
+  }
+  .finConsole:has(.keypad) .loadToggle {
+    padding-bottom: 3px;
+  }
+  .manualPanel.finConsole {
+    row-gap: 4px;
+    padding-block: 5px;
+  }
+}
+@container flight (max-height: 455px) {
+  .viewport:has(.finDetails):has(.deploy) .attitudeCue {
+    display: grid;
+    grid-template-rows: auto auto;
+    gap: 3px 6px;
+  }
+  .viewport:has(.finDetails):has(.deploy) .attitudeCue svg {
+    grid-area: 1 / 2 / 3;
+    width: 46px;
+    height: 46px;
+  }
+}
+@container flight (max-height: 455px) and (max-width: 700px) {
+  .viewport:has(.finDetails):has(.mapOpen):has(.deploy) .attitudeCue svg {
+    display: none;
+  }
+}
+@media (max-width: 850px) {
+  .viewport:has(.manualPanel) .attitudeCue {
+    --clearance: 54px;
+  }
+  .viewport:has(.manualPanel):has(.deploy) .attitudeCue {
+    --clearance: 97px;
+  }
+}
+@container flight (max-width: 525px) or (max-height: 535px) {
+  .finDetails .loadSummary {
+    display: none;
+  }
+}
+@container flight (525px < width < 620px) {
+  .manualPanel.finConsole {
+    width: min(354px, 100% - 253px);
+    column-gap: 7px;
+    padding-inline: 7px;
+  }
+  .finConsole .keypad button {
+    min-width: 36px;
+  }
+  .finStatus {
+    font-size: 10px;
+  }
+}
+@container flight (max-width: 620px) {
+  .manualInfo .manualSettings {
+    gap: 4px;
+  }
+  .manualSettings .selectField select {
+    font-size: 11px;
+    padding: 0 16px 0 4px;
+  }
+  .manualSettings .selectField:last-child select {
+    width: 52px;
+  }
+  .manualSettings .selectField svg {
+    right: 2px;
+    width: 13px;
+  }
+}
+@container flight (max-width: 600px) or (max-height: 510px) {
+  .loadToggle {
+    grid-template-columns: 24% 24% 1fr;
+    gap: 0;
+  }
+  .loadToggle .metric {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: auto;
+    gap: 3px;
+  }
+  .loadToggle .statName {
+    letter-spacing: 0.025em;
+  }
+  .loadToggle .statName span {
+    display: inline;
+    text-transform: none;
+    font-weight: 500;
+  }
+  .loadToggle .statDial,
+  .loadToggle .statValue span,
+  .loadToggle .peakUnit {
+    display: none;
+  }
+  .loadToggle .metric[data-digits] .statValue {
+    font-size: 16px;
+  }
+  .loadToggle .peakLabel {
+    font-size: 0;
+    border: 4px solid transparent;
+    border-top: none;
+    border-bottom: 6px solid var(--peak);
+    align-self: center;
+  }
+  .loadToggle .metric + .metric {
+    border-left: 1px solid var(--line);
+  }
+  .finAxes {
+    gap: 1px;
+    margin: 0;
+    padding-left: 9px;
+  }
+  .finAxis {
+    font-size: 10px;
+    grid-template-columns: 26px 1fr 31px;
+  }
+  .finLegend {
+    font-size: 8px;
+    gap: 5px;
+  }
+}
+@media (max-width: 620px) {
+  .manualPanel.finConsole {
+    width: 300px;
+    gap: 5px 8px;
+    padding: 6px;
+    font-size: 11.5px;
+  }
+  .finDetails th,
+  .finDetails td {
+    font-size: 10px;
+    padding: 2px 1px;
+  }
+  .finDetails {
+    margin-bottom: 3px;
+  }
+  .finConsole .manualInfo .row {
+    flex-direction: row;
+  }
+  .finStatus {
+    font-size: 10px;
+  }
+  .loadSummary {
+    font-size: 12px;
+    text-align: center;
+  }
+  .loadSummary b,
+  .finPeak small {
+    display: block;
+    padding: 0;
+  }
+  .finPeak {
+    display: block;
+    text-align: right;
+  }
+  .finTable th,
+  .finTable td {
+    font-size: 11.5px;
+    padding: 6px 3px;
+  }
+  .tabs.loadTabs {
+    justify-content: space-between;
+    font-size: 12px;
+    gap: 6px;
+  }
+}

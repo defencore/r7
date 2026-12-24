@@ -1,0 +1,28 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+generated_images/
+playwright-report/
+test-results/
+
+# Local settings, credentials and editor files
+.DS_Store
+.idea/
+.vscode/
+*.local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Personal designs, motor profiles and flight log exports
+*.ork
+*.eng
+*.csv
+!/public/examples/astra-x1.ork
+!/public/examples/kestrel.ork
+!/public/examples/nimbus-xl.ork
+!/public/examples/motors.eng

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      // Paint the saved theme while the simulator and recorded flights load.
+      try {
+        if (localStorage.getItem('r7.theme') === 'dark') {
+          document.documentElement.dataset.theme = 'dark'
+          document.documentElement.style.colorScheme = 'dark'
+        }
+      } catch {}
+    </script>
+    <meta
+      name="description"
+      content="Launch a model rocket, steer it in 3D, and replay the flight. Import OpenRocket designs and RASP motor profiles."
+    />
+    <link rel="canonical" href="https://r7.defencore.com/" />
+    <link rel="icon" href="./r7.svg" type="image/svg+xml" />
+    <title>R7 · Rocket Launch Simulator</title>
+  </head>
+  <body style="margin: 0">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

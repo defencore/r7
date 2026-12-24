@@ -1,0 +1,141 @@
+.flight-chart {
+  --trace-grid: #e6ebef;
+  --chart-axis: #cbd4de;
+  --chart-color: #f45a1e;
+  --chart-toolbar: #edf1f5;
+  container-type: inline-size;
+  padding: 8px 9px 2px;
+  border: 1px solid #e2e7ed;
+  border-radius: 8px;
+  background: #fcfdfe;
+  color: #27374b;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme='dark'] .flight-chart {
+  --chart-axis: #506580;
+  --chart-color: var(--orange);
+  --chart-toolbar: var(--soft);
+  --chart-selected: #2d4766;
+  --chart-active: var(--ink);
+  --chart-hover: var(--hover);
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--ink);
+}
+:root[data-theme='dark'] .flight-chart-plot[data-metric='Altitude'] {
+  --chart-color: var(--trace-altitude);
+}
+:root[data-theme='dark'] .flight-chart-plot[data-metric='Speed'] {
+  --chart-color: var(--trace-speed);
+}
+:root[data-theme='dark'] .flight-chart-plot[data-metric='G-load'] {
+  --chart-color: var(--trace-g);
+}
+.flight-chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding-bottom: 2px;
+}
+.flight-chart-header [role='group'] {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(9, 1fr);
+  padding: 2px;
+  background: var(--chart-toolbar);
+  border-radius: 7px;
+}
+.flight-chart-header button {
+  appearance: none;
+  border: 0;
+  color: var(--trace-label, #5d6c7e);
+  background: transparent;
+  border-radius: 5px;
+  padding: 5px 4px;
+  line-height: 15px;
+  font-weight: 550;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.flight-chart-header button:hover {
+  color: var(--chart-active, #182b40);
+}
+.flight-chart-header button[aria-pressed='true'] {
+  color: var(--chart-active, #182b40);
+  background: var(--chart-selected, white);
+  box-shadow: 0 1px 3px #23395022;
+}
+.flight-chart-header strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+.flight-chart-header strong span {
+  color: var(--trace-label, #64748b);
+  font-size: 12px;
+  font-weight: 500;
+}
+.flight-chart-readout {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.flight-chart-header .flight-chart-peak {
+  gap: 5px;
+  color: var(--trace-cursor, #384c65);
+  background: var(--chart-toolbar);
+}
+.flight-chart-header .flight-chart-peak:hover {
+  background: var(--chart-hover, #e0e7ee);
+}
+.flight-chart-peak svg {
+  width: 14px;
+  height: 14px;
+}
+@container (max-width: 570px) {
+  .flight-chart-header [role='group'] {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@container (max-width: 290px) {
+  .flight-chart-header button {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+}
+.flight-chart-plot {
+  position: relative;
+  height: 136px;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.flight-chart-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-family: inherit;
+  font-weight: 500;
+  font-size: 10.5px;
+  fill: var(--trace-label, #718198);
+}
+.flight-chart-tip {
+  position: absolute;
+  width: 158px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  background: #223348ee;
+  color: white;
+  font-size: 11.5px;
+  text-align: center;
+  pointer-events: none;
+}
+.flight-chart-tip b {
+  display: block;
+  font-weight: 600;
+}

@@ -1,0 +1,50 @@
+.motorDetails,
+.modelGroup .motorMismatch {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  margin-top: -3px;
+}
+.motorDetails {
+  background: var(--soft);
+  color: var(--secondary);
+  border-radius: 7px;
+}
+.motorDetails summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 9px;
+  cursor: pointer;
+  border-radius: inherit;
+}
+.motorDetails summary::-webkit-details-marker {
+  display: none;
+}
+.motorDetails summary:hover {
+  background: var(--hover);
+}
+.motorDetails summary:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+.motorDetails[open] .chevron {
+  transform: rotate(180deg);
+}
+.motorDetails dl {
+  margin: 0 9px;
+  border-top: 1px solid var(--line);
+  padding: 6px 0 8px;
+  display: grid;
+  gap: 4px;
+}
+.motorDetails dd {
+  margin: 0;
+  text-align: right;
+}
+.motorDetails b,
+.motorDetails dd {
+  color: var(--ink);
+  font-weight: 650;
+}

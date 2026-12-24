@@ -1,0 +1,217 @@
+.timebar {
+  --trace-altitude: #196ed0;
+  --trace-speed: #008670;
+  --trace-g: #dd511b;
+  --trace-grid: #dae2ed;
+  --trace-guide: #d7e0ea;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  margin: 0 8px;
+  min-width: 0;
+  height: 100%;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+:root[data-theme='dark'] :is(.timebar, .flight-chart) {
+  --trace-altitude: #65c5ff;
+  --trace-speed: #55e0b9;
+  --trace-g: #ff936f;
+  --trace-grid: var(--line);
+  --trace-guide: #40536e;
+  --trace-cursor: #d3e2f4;
+  --trace-label: var(--muted);
+  --trace-active: var(--ink);
+}
+.traceLegend {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  min-height: 26px;
+}
+.traceLegend button {
+  font-size: 11.5px;
+  color: var(--trace-cursor, #33475a);
+  gap: 5px;
+  padding: 3px 0;
+}
+.traceLegend button:hover {
+  color: var(--trace-active, #101c2e);
+}
+.traceLegend button[aria-pressed='false'] {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.traceLegend i,
+.tracePreview i {
+  width: 14px;
+  height: 3px;
+  border-radius: 4px;
+}
+.traceLegend > span {
+  font-size: 10px;
+  margin-left: auto;
+  color: var(--trace-label, #5c7086);
+}
+.tracePlot {
+  min-height: 0;
+  flex: 1;
+  position: relative;
+  margin: 3px 0 25px;
+}
+.tracePlot svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke-width: 1px;
+  overflow: visible;
+}
+.tracePlot svg * {
+  vector-effect: non-scaling-stroke;
+}
+.tracePlot polyline {
+  stroke-width: 1.7px;
+  stroke-linejoin: round;
+}
+.tracePoint {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--panel, white);
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+.traceCursor,
+.tracePreview {
+  position: absolute;
+  inset: -2px auto -3px;
+  width: 1px;
+  background: var(--trace-cursor, #45596b);
+}
+.tracePreview {
+  pointer-events: none;
+  background: #29395185;
+}
+.tracePreview > div {
+  position: absolute;
+  bottom: calc(100% + 7px);
+  background: #0e2035f5;
+  padding: 9px 10px;
+  border-radius: 8px;
+  width: 154px;
+  color: white;
+  font-size: 11.5px;
+  box-shadow: 0 2px 12px #10223b38;
+}
+:root[data-theme='dark'] .tracePreview {
+  background: #d3e2f480;
+}
+:root[data-theme='dark'] .tracePreview > div,
+:root[data-theme='dark'] .flight-chart-tip {
+  background: #071424f7;
+  box-shadow:
+    0 0 0 1px #40536e,
+    0 3px 14px #0004;
+}
+.tracePreview > div > div {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 3px;
+}
+.tracePreview b {
+  margin-left: auto;
+}
+.timebar.detailed {
+  height: clamp(189px, 30vh, 300px);
+  margin: 5px 17px 5px 36px;
+}
+.traceLegend button span {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.traceScale {
+  position: absolute;
+  inset: -6px calc(100% + 6px) -6px auto;
+  font-size: 10px;
+  color: var(--trace-label, #64748b);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: end;
+}
+.detailed .traceLegend {
+  margin-left: -28px;
+  gap: clamp(10px, 5cqw, 42px);
+}
+.detailed .traceLegend button {
+  flex-direction: column;
+  align-items: start;
+}
+.detailed .traceLegend strong {
+  width: 100%;
+  color: var(--ink);
+  font-weight: 600;
+}
+.detailed .tracePreview > div {
+  bottom: auto;
+  top: 9px;
+}
+.detailed .tracePlot {
+  margin-top: 11px;
+}
+@container (max-width:400px) {
+  .traceLegend {
+    gap: 10px;
+  }
+  .traceLegend button {
+    font-size: 10.5px;
+  }
+  .traceLegend i {
+    width: 9px;
+  }
+  .traceLegend > span {
+    font-size: 9px;
+  }
+  .detailed .traceLegend > span {
+    display: none;
+  }
+  .traceLegend strong {
+    font-size: 11px;
+  }
+}
+@container (max-width:285px) {
+  .traceLegend > span {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .transport .timebar {
+    height: 83px;
+    margin: 0 10px;
+  }
+  .transport .traceLegend {
+    min-height: 23px;
+  }
+  .transport .tracePlot {
+    margin-bottom: 21px;
+  }
+}
+@media (max-width: 620px) and (max-height: 730px) {
+  .transport .timebar {
+    height: 71px;
+  }
+}
+@media (max-height: 510px) and (min-width: 621px) {
+  .transport .traceLegend {
+    min-height: 21px;
+  }
+  .transport .tracePlot {
+    margin-bottom: 21px;
+  }
+}

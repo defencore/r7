@@ -1,0 +1,31 @@
+.servoSettings {
+  gap: 10px;
+}
+.servoTiming {
+  display: grid;
+  gap: 3px;
+  padding: 7px 9px;
+  background: var(--soft);
+  color: var(--secondary);
+  border-radius: 7px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.servoTiming b {
+  white-space: nowrap;
+  font-weight: 650;
+  color: var(--ink);
+}
+.servoTiming.recordedServo {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.recordedServo span {
+  white-space: nowrap;
+}
+.note + .recordedServo {
+  margin-top: 12px;
+}

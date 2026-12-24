@@ -1,0 +1,96 @@
+/* The opaque surfaces pick up the navy at the foot of the flight overlay. */
+:root[data-theme='dark'] {
+  --page: #0a1424;
+  --panel: #101d30;
+  --soft: #18283e;
+  --field: #192a41;
+  --hover: #223852;
+  --line: #2a3b54;
+  --edge: #354960;
+  --rail: #354863;
+  --glass: #0c192de6;
+  --ink: #f2f6fc;
+  --label: #d5e0ee;
+  --secondary: #bbcbdd;
+  --muted: #a5b6cb;
+  --icon: #bfd0e3;
+  --orange: #ff8856;
+  --orange-hover: #ffa178;
+  --on-orange: #101826;
+  --link: #ff996e;
+  --selected: #402d2a;
+  --selected-ink: #ffb38c;
+  --trace-altitude: #65c5ff;
+  --success: #65e0bb;
+  --warning: #ffac94;
+}
+
+:root[data-theme='dark'] header {
+  background-image: linear-gradient(100deg, #18283f61, transparent 58%);
+}
+:root[data-theme='dark'] .sidebar {
+  background-image: linear-gradient(160deg, #182b423d, transparent 38%, #060e1d42);
+}
+:root[data-theme='dark'] .thumb {
+  background: linear-gradient(135deg, #304761, #1e3149);
+}
+:root[data-theme='dark'] :is(.setupScroll, .dialogContent, .finDetails) {
+  scrollbar-color: #425774 transparent;
+}
+:root[data-theme='dark'] .glass {
+  box-shadow:
+    inset 0 0 0 1px #cadfff33,
+    0 3px 12px #08152933;
+}
+:root[data-theme='dark'] .zoomTools button[aria-pressed='true'] {
+  background: #2b415d;
+  color: #fff;
+}
+:root[data-theme='dark'] .playBtn {
+  background: #e8f1fb;
+  color: var(--page);
+}
+:root[data-theme='dark'] .playBtn:hover {
+  background: white;
+}
+:root[data-theme='dark'] .track .eventMark {
+  background: #ffd0b6;
+}
+:root[data-theme='dark'] .transport {
+  box-shadow: inset 0 1px var(--line);
+}
+:root[data-theme='dark'] .launch kbd {
+  background: #0a14240d;
+  border-color: #0a14244d;
+}
+:root[data-theme='dark'] .switchRow input:not(:checked) {
+  background: #50637b;
+}
+:root[data-theme='dark'] dialog {
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 22px 85px #02081477;
+}
+:root[data-theme='dark'] dialog::backdrop {
+  background: #020916a3;
+}
+:root[data-theme='dark'] .dropZone:not(.drag):not(:hover) {
+  border-color: #415874;
+}
+:root[data-theme='dark'] .cacheWarning {
+  color: #ffdaaa;
+  background: #482e1b;
+}
+:root[data-theme='dark'] :is(.success, .libraryItem b svg) {
+  color: var(--success);
+}
+:root[data-theme='dark'] .warning {
+  color: var(--warning);
+}
+:root[data-theme='dark'] fieldset:disabled {
+  opacity: 0.76;
+}
+:root[data-theme='dark'] fieldset:disabled :is(input, select, .launchPoint) {
+  opacity: 1;
+  -webkit-text-fill-color: currentColor;
+}

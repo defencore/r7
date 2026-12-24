@@ -1,0 +1,156 @@
+// SI units throughout. Y is up, +X is east and -Z is north.
+export type Vec = { x: number; y: number; z: number }
+export interface Part {
+  id: string
+  name: string
+  type: string
+  mass: number // kg, dry
+  offset: number // from nose
+  length: number
+}
+export interface Fins {
+  id: string // same id as corresponding Part
+  name: string
+  freeform: boolean
+  count: number
+  offset: number // leading root distance from nose
+  points: [number, number][] // [aft from leading root, out from body]
+  rotation: number // radians
+}
+export interface Rocket {
+  id: string
+  name: string
+  length: number
+  diameter: number
+  noseLength: number
+  noseShape: string
+  dryMass: number
+  color: string // hex accent
+  parts: Part[]
+  fins: Fins[]
+  motor?: string // recommended designation
+  motorManufacturer?: string
+  motorDiameter?: number
+  motorLength?: number
+  chuteDiameter?: number
+  cd?: number
+}
+export interface Motor {
+  id: string
+  name: string
+  manufacturer: string
+  diameter: number
+  length: number
+  mass: number // total
+  propellant: number
+  curve: [number, number][] // time in s, thrust in N
+}
+export interface Chute {
+  trigger: 'apogee' | 'timer' | 'manual' | 'altitude'
+  diameter: number
+  time: number
+  altitude: number
+}
+export interface Servo {
+  model: 'instant' | 'rate' | 'delay'
+  speed: number // max hinge travel in degrees per second
+  delayMs: number // command latency, sampled in 10 ms increments
+}
+export type FinAxes = Pick<Input, 'pitch' | 'yaw' | 'roll'>
+// A manual attitude request is held in world space between button presses.
+export interface AngleTarget {
+  direction: Vec
+  referenceRight: Vec
+  bank: number
+  stepMinutes: number
+}
+export interface ServoState {
+  target: FinAxes // mixed request before rate and delay
+  pending?: readonly FinAxes[] // oldest command first, immutable across recorded samples
+}
+export interface Config {
+  rocket: Rocket
+  motor: Motor
+  launcher: 'rail' | 'tube' | 'free' | 'air'
+  ground: boolean // stop at terrain level, with gravity in either mode
+  siteAltitude: number // terrain elevation above sea level, m
+  elevation: number // degrees above horizon
+  azimuth: number // degrees clockwise from north, default 90
+  railLength: number // from tail at launch
+  airAltitude: number
+  airSpeed: number
+  siteEast: number // m, relative to atlas center
+  siteNorth: number
+  siteLatitude: number // decimal degrees, north positive
+  siteLongitude: number // decimal degrees, east positive
+  windSpeed: number
+  windAzimuth: number // direction of travel
+  recovery: 'off' | 'single' | 'dual'
+  main: Chute
+  drogue: Chute
+  control: 'off' | 'manual' | 'waypoints'
+  finLimit: number // maximum hinge deflection in degrees
+  servo: Servo
+  finIds: string[]
+  waypoints: Vec[]
+}
+export interface Input {
+  legacyAxes?: boolean // recorded before the continuous body frame was introduced
+  aim?: AngleTarget
+  pitch: number
+  yaw: number
+  roll: number // positive is clockwise seen from the tail
+  power: number // 0.1 to 1, selected by the pilot
+  main: boolean
+  drogue: boolean
+}
+export interface Frame {
+  time: number
+  position: Vec // tail, Y is height above terrain (above pad in pre-v4 recordings)
+  releaseAltitude: number // initial tail height in this recording's coordinates
+  onPad: boolean // resting on the launcher before release or after rollback
+  velocity: Vec
+  direction: Vec // unit vector from tail to nose
+  referenceRight: Vec // body right transported with the nose, before applying bank
+  acceleration: Vec
+  speed: number
+  airspeed: number // relative to the surrounding wind, m/s
+  g: number // accelerometer magnitude, including support while on the pad
+  axialG: number // signed along the thrust axis, positive toward the nose
+  lateralG: number // perpendicular magnitude
+  // Values used over the last integration interval, before attitude and
+  // deployment change. The display and CSV use this same force sample.
+  loadDirection: Vec
+  loadMass: number
+  canopyDragArea: number
+  finPressure: number // estimated normal force per m² at full command
+  maxFinLoad: number // largest absolute normal force on one control fin, N
+  mass: number
+  thrust: number // mean over preceding sample, N
+  impulse: number // delivered through this sample, N·s
+  phase: string
+  apogee: number // max altitude so far
+  passedApogee?: boolean // first transition from ascent to descent
+  deployedAt?: number // opening time of the active canopy, in flight seconds
+  onGuide?: boolean
+  dragForce?: Vec // body + canopy drag, in N
+  steeringForce?: Vec // total force from the selected fins, in N
+  main: boolean
+  drogue: boolean
+  landed: boolean
+  events: string[] // NEW events only for this step
+  waypoint: number
+  bank: number // accumulated body roll in degrees
+  aim?: AngleTarget
+  servo?: ServoState
+  pitch: number // normalized input applied
+  yaw: number
+  roll: number // positive is clockwise seen from the tail
+  power: number // 0.1 to 1, selected by the pilot
+}
+export interface Load {
+  id: string
+  name: string
+  g: number
+  force: number // N
+}
