@@ -20,6 +20,17 @@ export function finSetLabels(fins: readonly Fins[]) {
       while (reserved.has(label))
       repeated.set(name, n)
     }
+    reserved.add(label)
+    labels.set(id, label)
+  }
+  // Fixed panels also have flow readings in v13. Give them distinct names
+  // without renumbering the freeform sets already shown in Guidance.
+  for (const { id, name, freeform } of fins) {
+    if (freeform) continue
+    let label = name
+    let n = 0
+    while (reserved.has(label)) label = `${name} (${++n})`
+    reserved.add(label)
     labels.set(id, label)
   }
   return labels

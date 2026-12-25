@@ -23,7 +23,11 @@ import { formatSite } from '../flight/site'
 import { pressureLabel } from '../flight/atmosphere'
 import { PlaceName } from './PlaceName'
 import { motorProfile } from '../physics/motor'
+import { finLossEnabled } from '../physics/airflow'
+import { activeFlaps, airframe } from '../physics/airframe'
 import { finSetLabels } from '../physics/finLabels'
+import { FinSets } from './FinRouting'
+import { servoTorque } from '../physics/servo'
 import type { Chute, Config, Motor, Vec } from '../types'
 import type { Recorder, Recording } from '../flight/recorder'
 import './siteLaunch.css'
@@ -86,7 +90,7 @@ const MotorDetails = memo(function MotorDetails({ config }: { config: Config }) 
       </details>
       {rocket.motor && !motorMatches(rocket, motor) && (
         <p className="warning motorMismatch" role="status">
-          Motor mismatch. The design specifies {rocket.motorManufacturer} {rocket.motor}
+          Motor mismatch. {rocket.name} specifies {rocket.motorManufacturer} {rocket.motor}
           {rocket.motorDiameter && ` · Ø ${mm(rocket.motorDiameter)} mm`}
           {rocket.motorLength && ` · ${mm(rocket.motorLength)} mm long`}.
         </p>
@@ -272,7 +276,9 @@ function ServoSettings({ run, change }: { run: Recording; change: Update }) {
         change={(model) => change({ servo: { ...servo, model } })}
       />
       {mode === 'instant' ? (
-        <p className="note">Fins follow commands immediately.</p>
+        <p className="note">
+          Fins follow commands immediately{run.physicsVersion >= 16 && ' without a torque limit'}.
+        </p>
       ) : (
         <>
           <Slider
@@ -294,6 +300,22 @@ function ServoSettings({ run, change }: { run: Recording; change: Update }) {
               change={(ms) => change({ servo: { ...servo, delayMs: Math.round(ms / 10) * 10 } })}
             />
           )}
+          {run.physicsVersion >= 16 && (
+            <>
+              <Numeric
+                label="Stall torque"
+                value={servoTorque(servo)}
+                unit="N·m"
+                min={0.001}
+                max={1000}
+                step={0.001}
+                change={(stallTorque) => change({ servo: { ...servo, stallTorque } })}
+              />
+              <p className="note">
+                Each servo has this limit. An opposing load can slow or stop travel.
+              </p>
+            </>
+          )}
           <div className="servoTiming">
             {mode === 'delay' && (
               <div className="row">
@@ -303,7 +325,8 @@ function ServoSettings({ run, change }: { run: Recording; change: Update }) {
             )}
             <div className="row">
               <span>
-                Full travel · −{finLimit}° to +{finLimit}°
+                {run.physicsVersion >= 16 ? 'Unloaded travel' : 'Full travel'} · −{finLimit}° to +
+                {finLimit}°
               </span>
               <b>≈ {travel < 1 ? Math.round(travel * 1000) + ' ms' : +travel.toFixed(2) + ' s'}</b>
             </div>
@@ -317,7 +340,9 @@ function ServoSettings({ run, change }: { run: Recording; change: Update }) {
 function Guidance({ run, change }: { run: Recording; change: Update }) {
   const c = run.config
   const available = c.rocket.fins.filter((f) => f.freeform)
-  const labels = finSetLabels(available)
+  const labels = finSetLabels(c.rocket.fins)
+  const allowLoss = finLossEnabled(c, run.physicsVersion)
+  const pairs = activeFlaps(airframe(c), run.physicsVersion)
   if (!available.length)
     return (
       <p className="note">
@@ -348,33 +373,56 @@ function Guidance({ run, change }: { run: Recording; change: Update }) {
             change={(finLimit) => change({ finLimit })}
           />
           <ServoSettings run={run} change={change} />
-          <h4>Freeform Fin Sets</h4>
-          {available.map((f) => (
-            <label className="check" key={f.id}>
-              <input
-                type="checkbox"
-                checked={c.finIds.includes(f.id)}
-                onChange={(e) =>
-                  change({
-                    finIds: e.currentTarget.checked
-                      ? [...c.finIds, f.id]
-                      : c.finIds.filter((id) => id !== f.id),
-                  })
-                }
+          <FinSets config={c} sets={available} labels={labels} change={change} />
+          {!!c.finIds.length && (
+            <p className="note">
+              The red line marks each hinge before launch. Move it from the nose side of the fin (0%) to
+              the tail side (100%).{' '}
+              {run.physicsVersion >= 16 && 'Its position affects the moment on the hinge.'}
+            </p>
+          )}
+          {pairs && (
+            <div>
+              <Toggle
+                label="Model as trailing edge"
+                value={c.trailingEdge !== false}
+                change={(trailingEdge) => change({ trailingEdge })}
               />
-              {labels.get(f.id)} · {f.count} fins
-            </label>
-          ))}
+              {pairs.map(({ moving, fixed }) => (
+                <p key={moving.id} className="note">
+                  {labels.get(moving.id)} sits along the trailing edge of{' '}
+                  {labels.get(fixed.fin.id) ?? fixed.fin.name}.{' '}
+                  {c.trailingEdge === false
+                    ? 'R7 treats the surfaces independently.'
+                    : 'R7 estimates their combined effect. Only the rear surface moves.'}
+                </p>
+              ))}
+            </div>
+          )}
           {!c.finIds.length && (
             <p className="note warning">Select at least one set to enable steering.</p>
           )}
         </>
       )}
+      {(c.control !== 'off' || run.physicsVersion >= 13) && (
+        <div>
+          <Toggle
+            label="Simulate fin loss"
+            value={allowLoss}
+            change={(simulateFinLoss) => change({ simulateFinLoss })}
+          />
+          <p className="note">
+            {allowLoss
+              ? 'Overload can detach freeform fins. R7 uses an estimated limit.'
+              : 'Overload warnings only. Fins stay attached. Loads and stalls still affect the simulation.'}
+          </p>
+        </div>
+      )}
       {c.control === 'manual' && (
         <p className="note">
-          W/S pitch, A/D turn and Q/E roll as seen from the tail. On the flight panel, choose Fins to
-          steer while holding a key or Angle hold to change the target by one step per tap. The number
-          keys select fin power or step size.
+          Before launch, use the arrow keys to aim the launcher. In Fins mode, test W/S for pitch, A/D
+          for yaw and Q/E for roll, even on the guide. After launch, the arrow keys also steer. In Angle
+          hold, each tap moves the target one step. Number keys select fin power or step size.
         </p>
       )}
       {c.control === 'waypoints' && (
@@ -520,7 +568,7 @@ function SkyTargets({
 export function Setup({
   site,
   rec,
-  motors,
+  motors: catalogMotors,
   targets,
   change,
   changeTargets,
@@ -543,6 +591,8 @@ export function Setup({
   }, [open])
   const c = rec.run.config
   const { started, playing, complete, reviewing } = rec
+  const embedded = c.rocket.embeddedMotor
+  const motors = started ? [c.motor] : embedded ? [embedded, ...catalogMotors] : catalogMotors
   function section(title: string, icon: ReactNode, body: ReactNode, status?: string) {
     const expanded = open.includes(title)
     return (
@@ -606,7 +656,10 @@ export function Setup({
             <Select
               label="Motor"
               value={c.motor.id}
-              options={motors.map((m) => [m.id, m.manufacturer + ' ' + m.name])}
+              options={motors.map((m) => [
+                m.id,
+                m.manufacturer + ' ' + m.name + (m.id === embedded?.id ? ' · From .ork' : ''),
+              ])}
               change={(id) => change({ motor: motors.find((m) => m.id === id)! })}
             />
           </fieldset>

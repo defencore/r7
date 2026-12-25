@@ -3,10 +3,12 @@ import { test } from 'node:test'
 import { defaults } from '../flight/models.ts'
 import { emptyInput } from '../flight/recorder.ts'
 import type { Config } from '../types.ts'
-import { airframe, gravity } from './airframe.ts'
+import { airframe, gravity, withFlow } from './airframe.ts'
+import { remainingBody } from './airflow.ts'
 import { DT, initialFrame, loads, step } from './index.ts'
 import { finLoads } from './loads.ts'
 import { motorProfile } from './motor.ts'
+import { attachmentMotion } from './rigidLoads.ts'
 import { add, bearing, bodyAxes, dot, norm, scale, sub, transportRight, unit } from './vector.ts'
 
 function release(airSpeed: number, finLimit: number): Config {
@@ -31,7 +33,7 @@ function near(actual: number, expected: number) {
 }
 
 test('after the tail loses its yaw pair, only the trim attachment carries the steering force', () => {
-  const cfg = release(200, 20)
+  const cfg = release(210, 20)
   const [tail, trim] = cfg.finIds
   const yaw = { ...emptyInput(), yaw: 1 }
   let loss = initialFrame(cfg)
@@ -39,7 +41,9 @@ test('after the tail loses its yaw pair, only the trim attachment carries the st
     loss = step(cfg, loss, yaw)
     if (finLoads(cfg, loss).some((fin) => fin.detached)) break
   }
-  const frame = step(cfg, loss, yaw)
+  // The surviving trim pair can be stalled at the instant of loss. Check
+  // load partition after it reattaches, without a second drag contribution.
+  const frame = step(cfg, loss, { ...yaw, yaw: 0.5 })
   const fins = finLoads(cfg, frame)
   assert.deepEqual(
     fins.filter((fin) => fin.detached).map((fin) => [fin.id, fin.index]),
@@ -57,18 +61,29 @@ test('after the tail loses its yaw pair, only the trim attachment carries the st
   const base = airframe(cfg)
   const dragArea = base.dragArea - base.partDragAreas.get(tail)! / 2
   const specific = sub(frame.acceleration, gravity)
+  const body = remainingBody(cfg.rocket, frame.finFlow, frame.time)
+  const geometry = withFlow(base, frame.finFlow!, frame.time, frame.finReference)
+  const motion = attachmentMotion(cfg, frame, body, geometry, specific)
   const attachments = loads(cfg, frame)
+  assert.ok(frame.crossflow)
+  assert.equal(frame.crossflow.bySet.length, cfg.rocket.fins.length)
   for (const id of [tail, trim]) {
     const fraction = id === tail ? 0.5 : 1
     const mass = cfg.rocket.parts.find((part) => part.id === id)!.mass * fraction
     const drag = scale(frame.dragForce!, (base.partDragAreas.get(id)! * fraction) / dragArea)
-    const external = id === tail ? drag : add(drag, frame.steeringForce!)
-    const reaction = sub(scale(specific, mass), external)
+    const index = cfg.rocket.fins.findIndex((fin) => fin.id === id)
+    const passive = add(drag, frame.crossflow.bySet[index])
+    const external = id === tail ? passive : add(passive, frame.steeringForce!)
+    const local = motion.partSpecific(
+      body.parts.find((part) => part.id === id)!,
+      index,
+    )
+    const reaction = sub(scale(local, mass), external)
     near(attachments.find((part) => part.id === id)!.force, norm(reaction))
   }
 })
 
-test('mass, steering and drag balance through stall, blade loss and flow recovery in a crosswind', () => {
+test('mass, steering, crossflow and drag balance through stall, blade loss and flow recovery', () => {
   const cfg = { ...release(180, 40), windSpeed: 10, windAzimuth: 0 }
   const wind = scale(bearing(cfg.windAzimuth), cfg.windSpeed)
   const motor = motorProfile(cfg.motor)
@@ -97,7 +112,12 @@ test('mass, steering and drag balance through stall, blade loss and flow recover
     const specific = sub(scale(sub(frame.velocity, prev.velocity), 1 / DT), gravity)
     const steering = frame.steeringForce!
     const drag = frame.dragForce!
-    const force = add(scale(prev.direction, frame.thrust), add(steering, drag))
+    assert.ok(frame.crossflow)
+    near(norm(sub(frame.crossflow.bySet.reduce(add), frame.crossflow.force)), 0)
+    const force = add(
+      scale(prev.direction, frame.thrust),
+      add(add(steering, drag), frame.crossflow.force),
+    )
     near(norm(sub(scale(specific, mass), force)), 0)
 
     const relative = sub(prev.velocity, wind)

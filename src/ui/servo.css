@@ -1,6 +1,137 @@
 .servoSettings {
   gap: 10px;
 }
+.servoSettings > .field .numeric {
+  width: 127px;
+}
+.finPresets,
+.finSetHeader,
+.finPair {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.finPresets {
+  flex-wrap: wrap;
+  color: var(--secondary);
+  margin-top: -4px;
+}
+.finPresets h4 {
+  color: var(--ink);
+}
+.finPresets button {
+  height: 32px;
+  gap: 5px;
+  font-size: 12px;
+}
+.finPresets .outlined {
+  padding: 0 9px;
+  color: var(--ink);
+}
+.finPresets button:not(:disabled):hover {
+  color: var(--link);
+}
+.finPresets svg {
+  width: 14px;
+  height: 14px;
+}
+.finSet + .finSet {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.finSet .selectField select {
+  height: 30px;
+  font-size: 12px;
+  padding: 0 23px 0 9px;
+}
+.finSet .selectField svg {
+  right: 6px;
+  width: 13px;
+}
+.finSetHeader .selectField {
+  flex: 0 0 80px;
+}
+.finPair,
+.finRouteAxes {
+  margin: 6px 0 0 25px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.finPair .selectField {
+  flex: 0 1 60%;
+  color: var(--ink);
+}
+.finRouteAxes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.finRouteAxes button {
+  flex-direction: column;
+  gap: 0;
+  padding: 4px 0;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--field);
+}
+.finRouteAxes button[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--orange) 45%, var(--line));
+  color: var(--selected-ink);
+  background: var(--selected);
+  opacity: 1;
+}
+.finRouteAxes button:not(:disabled):hover {
+  border-color: var(--orange);
+}
+.finRouteAxes span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.finRouteAxes svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.5;
+}
+.finRouteAxes small {
+  font-size: 11px;
+  font-weight: 500;
+}
+.finHinge {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 5px 0 0 25px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.finHinge > span::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 12px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: -2px;
+  background: #ff002b;
+}
+.finHinge .sliderField {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  gap: 10px;
+  align-items: center;
+}
+.finHinge .sliderField input[type='range'] {
+  grid-area: 1 / 1;
+  margin: 0;
+  min-width: 0;
+}
+.finHinge .numeric {
+  color: var(--ink);
+  padding-inline: 7px;
+}
 .servoTiming {
   display: grid;
   gap: 3px;

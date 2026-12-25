@@ -1,18 +1,20 @@
 import type { Fins, Part, Rocket } from '../types.ts'
-import { readDesign } from './archive.ts'
+import { readDesign, readEmbeddedCurve } from './archive.ts'
+import { parseEmbeddedMotor } from './rse.ts'
 import { estimateMass, finPoints } from './geometry.ts'
 import { child, color, mountOffset, num, subcomponents, value } from './xml.ts'
 
 export async function parseRocket(file: File): Promise<Rocket> {
   if (file.size > 32 * 1024 * 1024) throw new Error('OpenRocket files must be under 32 MB.')
+  const bytes = new Uint8Array(await file.arrayBuffer())
   let xml: string
   try {
-    xml = readDesign(new Uint8Array(await file.arrayBuffer()))
+    xml = readDesign(bytes)
   } catch (error) {
     if (error instanceof Error && error.message.includes('32 MB')) throw error
     throw new Error('Unable to unpack the design. Choose a complete OpenRocket .ork file.')
   }
-  return parseOrkXml(xml, file.name.replace(/\.ork$/i, ''))
+  return parseOrkXml(xml, file.name.replace(/\.ork$/i, ''), bytes)
 }
 
 const airframe = ['nosecone', 'transition', 'bodytube']
@@ -20,7 +22,11 @@ const assemblies = ['rocket', 'stage', 'parallelstage', 'podset']
 
 /** Read the design only. Stored simulation results and extensions have no role
  * in the R7 simulation. Multiple stages remain joined for the entire flight. */
-export function parseOrkXml(xml: string, fallbackName = 'Imported rocket'): Rocket {
+export function parseOrkXml(
+  xml: string,
+  fallbackName = 'Imported rocket',
+  archive?: Uint8Array,
+): Rocket {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('Document type declarations are unsupported.')
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
   const root = doc.documentElement
@@ -48,6 +54,8 @@ export function parseOrkXml(xml: string, fallbackName = 'Imported rocket'): Rock
     motors.find((m) => m.getAttribute('configid') === motorConfig?.getAttribute('configid')) || motors[0]
   const motorDiameter = motor && num(motor, 'diameter')
   const motorLength = motor && num(motor, 'length')
+  const mount = motor?.parentElement
+  let motorMountEnd: number | undefined
 
   // Look for the first dimension explicit enough to resolve adjacent "auto"
   // radii in legacy files. Current versions often store "auto 0.0125".
@@ -75,6 +83,10 @@ export function parseOrkXml(xml: string, fallbackName = 'Imported rocket'): Rock
     const count = num(node, 'fincount', num(node, 'instancecount', 1))
     const size = points ? points.at(-1)![0] : num(node, 'length', num(node, 'packedlength'))
     const offset = mountOffset(node, size, base, parentLength, assembly || outer ? cursor : base)
+    if (mount?.parentElement === node) {
+      const end = offset + size + num(mount, 'overhang')
+      if (end > 0 && end <= 100) motorMountEnd = end
+    }
     const radius = num(node, 'radius', num(node, 'aftradius', num(node, 'outerradius', parentRadius)))
     if (!(
       size >= 0 &&
@@ -161,7 +173,7 @@ export function parseOrkXml(xml: string, fallbackName = 'Imported rocket'): Rock
   }
   const cd = num(design, 'overridecd')
   const noseComponent = nose as Element | undefined
-  return {
+  const rocket: Rocket = {
     id: value(design, 'id') || crypto.randomUUID(),
     name: value(design, 'name') || fallbackName,
     length,
@@ -176,7 +188,14 @@ export function parseOrkXml(xml: string, fallbackName = 'Imported rocket'): Rock
     motorManufacturer: motor ? value(motor, 'manufacturer') || undefined : undefined,
     motorDiameter: motorDiameter > 0 ? motorDiameter : undefined,
     motorLength: motorLength > 0 ? motorLength : undefined,
+    motorMountEnd,
     chuteDiameter: chuteDiameter > 0 && chuteDiameter <= 100 ? chuteDiameter : undefined,
     cd: cd > 0 && cd <= 10 ? cd : undefined,
   }
+  const digest = motor && value(motor, 'digest')
+  if (archive && digest) {
+    const profile = readEmbeddedCurve(archive, digest)
+    if (profile !== undefined) rocket.embeddedMotor = parseEmbeddedMotor(profile, rocket)
+  }
+  return rocket
 }

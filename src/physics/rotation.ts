@@ -1,13 +1,13 @@
 import type { Config, FinAxes, Frame, RotationState, Vec } from '../types.ts'
 import type { airframe } from './airframe.ts'
 import type { massProperties, massProperties3D } from './inertia.ts'
-import { integrateTensorRates } from './tensorRates.ts'
+import { type Damping, gyroFactor, integrateTensorRates } from './tensorRates.ts'
 import { finSide } from './fins.ts'
 import { add, bodyAxes, dot, norm, scale, unit } from './vector.ts'
+import { CURRENT_PHYSICS } from './versions.ts'
 
 type Geometry = ReturnType<typeof airframe>
 type MassProperties = ReturnType<typeof massProperties> | ReturnType<typeof massProperties3D>
-type Damping = { transverse: number; yaw?: number; cross?: number; roll: number }
 const stationary = (): FinAxes => ({ pitch: 0, yaw: 0, roll: 0 })
 
 export function atRest(properties: MassProperties): RotationState {
@@ -25,18 +25,20 @@ export function integrateRates(
   applied: FinAxes,
   damping: Damping,
   dt: number,
+  physicsVersion: number = CURRENT_PHYSICS,
 ): RotationState {
   if ('products' in properties) {
     const { pitchYaw, pitchRoll, yawRoll } = properties.products
     if (pitchYaw || pitchRoll || yawRoll || properties.inertia.pitch !== properties.inertia.yaw) {
-      return integrateTensorRates(properties, old, applied, damping, dt)
+      return integrateTensorRates(properties, old, applied, damping, dt, physicsVersion)
     }
   }
   const { pitch: transverse, roll: axial } = properties.inertia
   // Backward damping remains dissipative even for a very light airframe.
   const spin = (axial * old.roll + dt * applied.roll) / (axial + dt * damping.roll)
   const roll = Math.max(-10 * Math.PI, Math.min(10 * Math.PI, spin))
-  const gyro = (transverse - axial) * (old.roll + roll) * 0.5
+  const midRoll = (old.roll + roll) * 0.5
+  const gyro = (transverse - axial) * midRoll * (physicsVersion >= 14 ? gyroFactor(midRoll, dt) : 1)
   // A midpoint solve couples the two transverse axes without introducing
   // energy through gyroscopic precession when torque and damping are zero.
   const a = transverse + dt * damping.transverse
@@ -71,16 +73,22 @@ export function integrateRates(
 
 // Integrate the swing on the unit sphere, resolving it at the mid-step
 // bank. The caller parallel-transports the zero-bank right vector.
-function rotate(prev: Frame, old: FinAxes, rate: FinAxes, dt: number) {
+function rotate(prev: Frame, old: FinAxes, rate: FinAxes, dt: number, rigid: boolean) {
   const bank = prev.bank + ((old.roll + rate.roll) * dt * 90) / Math.PI
   const pitch = (old.pitch + rate.pitch) * dt * 0.5
   const yaw = (old.yaw + rate.yaw) * dt * 0.5
   const swing = Math.hypot(pitch, yaw)
   if (!swing) return { bank, direction: prev.direction }
+  // A single Cayley rotation with the rate solver's factor f has quaternion
+  // proportional to (1, f * dt * ωmid / 2). Splitting off the bank leaves
+  // tan(swingAngle/2) = swing/2 * f * cos(h), with f*cos(h) = sin(h)/h.
+  // This retains the parallel-transported reference even through vertical.
+  const h = (old.roll + rate.roll) * dt * 0.25
+  const angle = rigid ? 2 * Math.atan(0.5 * swing * (h ? Math.sin(h) / h : 1)) : swing
   const axes = bodyAxes(prev.direction, 0, (prev.bank + bank) / 2, prev.referenceRight)
   const turn = add(scale(axes.pitchAxis, pitch), scale(axes.yawAxis, yaw))
   const direction = unit(
-    add(scale(prev.direction, Math.cos(swing)), scale(turn, Math.sin(swing) / swing)),
+    add(scale(prev.direction, Math.cos(angle)), scale(turn, Math.sin(angle) / swing)),
     prev.direction,
   )
   return { bank, direction }
@@ -114,6 +122,8 @@ export function advanceRotation(
   directional: boolean,
   thrust: number,
   liftFactor: number,
+  flowVelocity: Vec,
+  physicsVersion: number,
 ) {
   if (prev.onGuide || prev.onPad) {
     return { rotation: atRest(properties), direction: prev.direction, bank: prev.bank }
@@ -127,12 +137,18 @@ export function advanceRotation(
   const applied = command.couple ? { ...command.couple } : stationary()
   const restoring = { ...stationaryMatrix }
   const rateArea = { ...stationaryMatrix }
+  const wake = stationary()
   let rollArea = 0,
     rollPitch = 0,
     rollYaw = 0
   for (const station of stations) {
     const { fin, offset, radius, area } = station
     const aft = offset - center
+    // Apply the wake part of the normal load at this ring, including
+    // the off-axis roll arm after a loss. Crossflow handles translation.
+    wake.pitch += station.wakePitch * aft
+    wake.yaw += station.wakeYaw * aft
+    wake.roll += station.wakeRoll + x * station.wakePitch - y * station.wakeYaw
     const pitchArea = directional ? station.pitchArea : area
     const yawArea = directional ? station.yawArea : area
     restoring.pitch += pitchArea * aft
@@ -149,9 +165,17 @@ export function advanceRotation(
       rollPitch += station.pitchSum * radius + sx
       rollYaw += station.yawSum * radius + sy
       const shift = 2 * radius * (x * station.pitchSum - y * station.yawSum) + x * sx - y * sy
-      rollArea += shift / (fin.count >= 3 ? 2 : 1)
+      if (physicsVersion >= 17) {
+        // Spin produces normal airspeed ωr and a further arm r for torque.
+        // Integrate r² over the outline. The trace sums the effective
+        // projected areas, including reduced lift and missing blades.
+        const meanSquare = radius ** 2 + station.radialVariance
+        rollArea += Math.max(0, (pitchArea + yawArea) * meanSquare + shift)
+      } else {
+        rollArea += shift / (fin.count >= 3 ? 2 : 1)
+      }
     }
-    rollArea += area * radius ** 2
+    if (physicsVersion < 17) rollArea += area * radius ** 2
     if (command.couple || !command.finPressure || !selected(fin)) continue
 
     // R7's effective steering lift acts at the mass center. The additional
@@ -201,14 +225,19 @@ export function advanceRotation(
   const speed = norm(relative)
   const pressureSlope = dragArea ? 0.5 * rho * speed : 0
   const slope = pressureSlope * liftFactor
+  if (physicsVersion >= 18) {
+    applied.pitch += 2 * slope * wake.pitch
+    applied.yaw += 2 * slope * wake.yaw
+    applied.roll += 2 * slope * wake.roll
+  }
   // Simplified normal-force slope and rate derivatives for the game. The
   // passive couple opposes sideslip for aft fins, reversing for forward fins.
-  const down = dot(relative, pitchAxis)
-  const right = dot(relative, yawAxis)
+  const down = dot(flowVelocity, pitchAxis)
+  const right = dot(flowVelocity, yawAxis)
   const dragMoment = scale(drag, arm)
-  const pitchMoment = add(dragMoment, scale(relative, 2 * slope * restoring.pitch))
+  const pitchMoment = add(dragMoment, scale(flowVelocity, 2 * slope * restoring.pitch))
   const yawMoment = directional
-    ? add(dragMoment, scale(relative, 2 * slope * restoring.yaw))
+    ? add(dragMoment, scale(flowVelocity, 2 * slope * restoring.yaw))
     : pitchMoment
   const cross = 2 * slope * restoring.cross
   const old = prev.rotation?.rate ?? stationary()
@@ -236,15 +265,16 @@ export function advanceRotation(
   const tether = total ? (norm(drag) * canopy * Math.abs(center)) / total : 0
   const tetherDamping = 2 * Math.sqrt(tether * properties.inertia.pitch)
   const bodyArea = dragArea * config.rocket.length ** 2
+  // Match the passive normal-force slope (2 * slope) used for crossflow.
+  // Through v16 roll used an independent empirical gain on planform area.
+  const finRoll = (physicsVersion >= 17 ? 2 : 24) * rollArea * liftFactor
   const damping = {
     transverse:
       pressureSlope * (10 * rateArea.pitch * liftFactor + bodyArea) + tetherDamping + correction.pitch,
     yaw: pressureSlope * (10 * rateArea.yaw * liftFactor + bodyArea) + tetherDamping + correction.yaw,
     cross: slope * 10 * rateArea.cross + correction.cross,
-    roll:
-      pressureSlope * (24 * rollArea * liftFactor + dragArea * config.rocket.diameter ** 2) +
-      rollCorrection,
+    roll: pressureSlope * (finRoll + dragArea * config.rocket.diameter ** 2) + rollCorrection,
   }
-  const rotation = integrateRates(properties, old, applied, damping, dt)
-  return { rotation, ...rotate(prev, old, rotation.rate, dt) }
+  const rotation = integrateRates(properties, old, applied, damping, dt, physicsVersion)
+  return { rotation, ...rotate(prev, old, rotation.rate, dt, physicsVersion >= 14) }
 }

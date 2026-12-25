@@ -20,6 +20,36 @@ export function checkCanopy(config: Config, previous: Frame, frame: Frame) {
   frame.events.push(stage === 'main' ? 'Main parachute torn' : 'Drogue parachute torn')
 }
 
+// Measure the peak separately from the interlock for automatic recovery.
+// A powered dip can precede a second climb.
+export function updateApogee(
+  config: Config,
+  prev: Frame,
+  frame: Frame,
+  burning: boolean,
+  version: number,
+) {
+  const { onGuide, velocity, position, events } = frame
+  if (version >= 14) {
+    frame.apogeeTime = position.y > prev.apogee ? frame.time : prev.apogeeTime
+    frame.passedApogee =
+      !onGuide && (position.y < frame.apogee || (!!prev.passedApogee && position.y === prev.apogee))
+    frame.recoveryArmed = !!prev.recoveryArmed || (!burning && frame.passedApogee && velocity.y < 0)
+    if (frame.passedApogee && !prev.passedApogee) events.push('Apogee')
+    return
+  }
+  // Replays before v14 combined recovery and the peak event. Before v9,
+  // a powered dip could trigger recovery after climbing above release.
+  const waitForBurnout =
+    version >= 9 ||
+    (version >= 3 && (config.launcher === 'air' || version >= 4) && prev.apogee <= prev.releaseAltitude)
+  const reachedApex = waitForBurnout ? !burning : prev.velocity.y >= 0
+  if (!prev.passedApogee && (version < 4 || !onGuide) && velocity.y < 0 && reachedApex) {
+    frame.passedApogee = true
+    events.push('Apogee')
+  }
+}
+
 // Main deployment retires the drogue permanently, even if the main then
 // tears. A failed drogue still leaves the main available.
 export function canDeploy(config: Config, frame: Frame, stage: 'main' | 'drogue') {
@@ -30,6 +60,7 @@ export function canDeploy(config: Config, frame: Frame, stage: 'main' | 'drogue'
 export function deploy(config: Config, frame: Frame, input: Input) {
   if (!canDeploy(config, frame, 'main')) return
 
+  const armed = frame.recoveryArmed ?? frame.passedApogee
   function ready(chute: Chute, command: boolean) {
     if (command) return true
     switch (chute.trigger) {
@@ -38,9 +69,9 @@ export function deploy(config: Config, frame: Frame, input: Input) {
       case 'manual':
         return false
       case 'apogee':
-        return frame.passedApogee
+        return armed
       case 'altitude':
-        return frame.passedApogee && frame.velocity.y <= 0 && frame.position.y <= chute.altitude
+        return armed && frame.velocity.y <= 0 && frame.position.y <= chute.altitude
     }
   }
 

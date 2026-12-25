@@ -9,6 +9,11 @@ export function Help({ close }: { close: () => void }) {
       <div className="guide">
         <h3>Start a flight</h3>
         <p>
+          After importing files, choose the design in Library → Rockets. Selecting a motor alone keeps
+          the current rocket. If the design includes a matching profile, Motor shows “From .ork”. You can
+          switch to an imported .eng profile in the same list.
+        </p>
+        <p>
           Pick a rocket and motor. Under Launch setup, select Launch point. Pick a spot on the map or
           enter latitude and longitude in decimal degrees. South and west are negative. Default restores
           the original coordinates and keeps your wind settings. Choose Apply settings. Launch angle is
@@ -93,6 +98,22 @@ export function Help({ close }: { close: () => void }) {
           to center. Steer as viewed from the tail. Waypoints use east, altitude and north coordinates in
           meters. Try 0.1× speed during powered flight.
         </p>
+        <p>
+          In flight, the Fins panel shows the roll angle and current roll rate in degrees per second.
+          Positive rates mean clockwise rotation as seen from the tail. Release Q or E and watch the rate
+          as the fins center. The rocket can keep spinning even when the roll bar reads 0%.
+        </p>
+        <h3>Assign fin controls</h3>
+        <p>
+          Under Guidance → Freeform Fin Sets, use Auto to choose which axes each set follows. With two
+          sets, Split controls assigns pitch and yaw to the first and roll to the second. Test W/S, A/D
+          and Q/E on the launcher and open the live fin readings to see each angle.
+        </p>
+        <p>
+          Choose By pair to assign opposite fins together, such as 1 and 3 on a four-fin set. Odd counts
+          use By fin. Reverse flips a command and Off disables it for that pair or fin. Reset controls
+          restores Auto with all three axes for the selected sets.
+        </p>
         <h3>Hold a direction</h3>
         <p>
           Switch from Fins to Angle hold to capture the current direction and roll. Each tap of W/S, A/D
@@ -107,15 +128,29 @@ export function Help({ close }: { close: () => void }) {
         </p>
         <h3>Set the servo response</h3>
         <p>
-          In Manual and Waypoints, Rate limited sets how quickly the fins move. Rate + delay adds a wait
-          before each command takes effect. Instant applies the command immediately. The default speed of
-          180°/s and optional 50 ms delay are illustrative simulation settings.
+          In Manual and Waypoints, Servo speed sets the unloaded rate of travel. Rate + delay adds a wait
+          before each command takes effect. Stall torque sets the maximum torque of each simulated servo.
+          An opposing load can slow or stop its motion. Instant applies commands immediately without a
+          torque limit. The defaults are illustrative simulation settings.
         </p>
         <p>
-          Full travel estimates the time to move between opposite fin limits, excluding any delay. The
+          Unloaded travel estimates the time between opposite fin limits without load or delay. The
           simulation updates every 10 ms. Open Flight log → Flight data to compare requested and applied
-          controls at each sample. In Manual mode, you can preview fin travel before a free or air
-          launch. The rail and tube hold the fins neutral until exit.
+          controls at each sample. In Manual → Fins, test W/S, A/D and Q/E on the launcher while the
+          arrow keys change its direction. At launch the arrows switch to steering. The fins center until
+          the rocket leaves the rail or tube.
+        </p>
+        <p>
+          Under Freeform Fin Sets, move each selected set’s Hinge slider to position its red axis. The
+          scale runs from the front of the outline (0%) to the rear (100%). The red marks disappear at
+          launch. Moving the axis changes the lever arm of the air load on the fin. The estimated moment
+          can change sign as the axis passes the point where the load acts.
+        </p>
+        <p>
+          If a small control surface runs along the trailing edge of a larger fin, select only the rear
+          set under Guidance. For matching outlines, Model as trailing edge lets the fixed fin share the
+          load while the rear surface moves. This is an estimate based on the shapes in the design. Turn
+          it off to compare the rear surface on its own.
         </p>
         <h3>Inspect loads</h3>
         <p>
@@ -130,17 +165,25 @@ export function Help({ close }: { close: () => void }) {
           Axial g is positive toward the nose.
         </p>
         <p>
-          With fin control enabled, expand Max fin for individual deflections and estimated normal forces
-          in newtons. In Flight log, open Fin loads and choose a peak to inspect the exact sample. Use
-          View in simulator to replay it. In Component loads, choose a peak to see when an assembly first
-          reached its maximum estimated attachment force. These estimates exclude local stress and ground
-          impact.
+          Max fin shows the largest estimated steering force on one blade in newtons. Expand it for
+          individual deflections and signed forces. In Flight log, open Fin loads and choose a peak to
+          inspect the exact sample. Use View in simulator to replay it. In Component loads, choose a peak
+          to see when an assembly first reached its maximum estimated attachment force. These estimates
+          exclude local stress and ground impact.
         </p>
         <p>
-          A stalled fin produces less steering force and more drag. It recovers as the local flow angle
-          falls. Fin loss depends on the magnitude and duration of bending at the root. Losing a pair can
-          leave one axis unstable. Uneven losses can cause roll even with neutral controls. Check Events
-          for the time and Fin loads for the estimated bending moment and limit at that instant.
+          Hinge shows the estimated aerodynamic moment in N·m. A positive moment tends to increase the
+          displayed fin angle. Servo shows the magnitude of that moment as a percentage of stall torque.
+          A value above 100% means the load exceeds the simulated servo’s capacity. Root measures bending
+          at the attachment and can show an overload even with zero steering force.
+        </p>
+        <p>
+          Airflow acts on fixed fins even with steering off. A stall reduces the fin’s response and adds
+          drag until the local flow angle falls. Sustained overload can tear freeform fins off. Guidance
+          → Simulate fin loss starts on, including for imports. Turn it off to keep overload warnings
+          without damage. R7 uses an estimated limit. Applied shows N/A when no attached fin in the
+          selected sets responds to that axis. The target remains visible. At the moment a fin detaches,
+          Fin loads still shows the force it carried during the last interval.
         </p>
         <p>
           Rotation shows angular speed between successive recorded poses, including roll. Roll rate shows
@@ -158,6 +201,10 @@ export function Help({ close }: { close: () => void }) {
           A canopy can tear under load as it opens. A torn drogue leaves the main available. A torn main
           ends parachute recovery for that flight. Inspect Canopy load in Flight data. Fin and canopy
           strength are illustrative estimates.
+        </p>
+        <p>
+          The flight log marks the highest recorded tail altitude as Apogee. Touchdown occurs when the
+          body, nose or a remaining fin touches the ground. The tail may still be above the field.
         </p>
         <p>
           Set a main parachute alone or a drogue followed by a main. Automatic apogee and descent

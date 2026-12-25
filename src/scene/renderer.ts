@@ -1,3 +1,4 @@
+import { sampleTime } from '../physics/clock.ts'
 import * as T from 'three'
 import {
   createRocket,
@@ -7,7 +8,7 @@ import {
   disposeObject,
   setDeflections,
 } from '../vehicle'
-import { orientation, rocketPose } from './orientation'
+import { orientation, rocketPose, setChuteOrientation } from './orientation'
 import { drawFirstPersonScale } from './firstPerson'
 import { CameraRig, defaultView, mounted, type View } from './camera'
 import { viewHeading } from './viewHeading'
@@ -144,7 +145,8 @@ export function createScene(
     const cmd = rec.controls
     const paths = forecast(rec, view)
     const readings = targetReadings(rec)
-    const signature = [cmd.pitch, cmd.yaw, cmd.roll].join()
+    // Ignition can hide the hinge guides before the flight clock advances.
+    const signature = [rec.started, cmd.pitch, cmd.yaw, cmd.roll].join()
     if (
       recording === run &&
       !changed &&
@@ -236,24 +238,17 @@ export function createScene(
     craft.position.copy(frame.position)
     craft.scale.setScalar(rig.scale)
     craft.quaternion.copy(rocketPose(frame, config.azimuth).quaternion)
-    setDeflections(
-      body,
-      config.control === 'off' || frame.onGuide ? [] : config.finIds,
-      cmd,
-      config.finLimit,
-      frame.finFlow,
-      frame.finReference,
-    )
+    setDeflections(body, config, cmd, frame, !rec.started)
     flame.group.visible = frame.thrust > 0
-    if (flame.group.visible) flame.update(frame.time, frame.thrust / model.peak)
+    if (flame.group.visible) flame.update(sampleTime(frame), frame.thrust / model.peak)
     for (const chute of [main, drogue]) {
       chute.visible = chute === main ? frame.main : frame.drogue && !frame.main
       chute.position.y = rocket.length
       if (chute.visible) {
-        chute.quaternion.copy(craft.quaternion).invert()
+        setChuteOrientation(chute, craft, frame, run.physicsVersion)
         const fill =
           run.physicsVersion >= 7
-            ? canopyFill(frame, frame.time)
+            ? canopyFill(frame, sampleTime(frame))
             : Math.min(1, 0.08 + (frame.time - (frame.deployedAt ?? 0)) * 3)
         chute.visible = fill > 0
         chute.scale.setScalar(fill)

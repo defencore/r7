@@ -32,6 +32,8 @@ export interface Rocket {
   motorManufacturer?: string
   motorDiameter?: number
   motorLength?: number
+  motorMountEnd?: number // aft end of the motor from the nose, including overhang
+  embeddedMotor?: Motor
   chuteDiameter?: number
   cd?: number
 }
@@ -44,6 +46,8 @@ export interface Motor {
   mass: number // total
   propellant: number
   curve: [number, number][] // time in s, thrust in N
+  massSamples?: number[] // kg, at the time of each thrust sample
+  cgSamples?: number[] // m from the motor's front, at the same sample times
 }
 export interface Chute {
   trigger: 'apogee' | 'timer' | 'manual' | 'altitude'
@@ -55,8 +59,14 @@ export interface Servo {
   model: 'instant' | 'rate' | 'delay'
   speed: number // max hinge travel in degrees per second
   delayMs: number // command latency, sampled in 10 ms increments
+  stallTorque?: number // illustrative limit per actuator, N·m
 }
 export type FinAxes = Pick<Input, 'pitch' | 'yaw' | 'roll'>
+export type FinAxis = keyof FinAxes
+export type FinAssignment = FinAxis | 'off' | `-${FinAxis}`
+// Even sets share each assignment across opposite fins. Odd sets have
+// one entry per fin, in the original order used by the mesh and flight log.
+export type FinRouting = { axes: FinAxis[] } | { pairs: FinAssignment[] }
 // Body axes with the simulator's control signs: nose down, nose right,
 // clockwise from the tail. Values describe the most recent integration step.
 export interface RotationState {
@@ -101,8 +111,12 @@ export interface Config {
   drogue: Chute
   control: 'off' | 'manual' | 'waypoints'
   finLimit: number // maximum hinge deflection in degrees
+  trailingEdge?: boolean // share the steering load with an adjacent fixed panel
+  simulateFinLoss?: boolean // enabled by default in new flights
   servo: Servo
   finIds: string[]
+  finRouting?: Record<string, FinRouting>
+  hingePercent?: Record<string, number>
   waypoints: Vec[]
 }
 export interface Input {
@@ -126,6 +140,12 @@ export interface FinFlow {
   overload?: { moment: number; limit: number; excessSeconds: number }
 }
 export type FinFlowMap = Readonly<Record<string, FinFlow>>
+export interface FinWake {
+  pressureRatio: number // local dynamic pressure fraction due to the upstream wake
+  angle: number // signed incidence change in degrees
+  normal: number // equivalent change in normal flow before pressure scaling, m/s
+}
+export type FinWakeMap = Readonly<Record<string, FinWake>>
 export interface AirSample {
   pressure: number // static Pa
   temperature: number // K
@@ -138,6 +158,7 @@ export interface AirSample {
 export interface Frame {
   time: number
   position: Vec // tail, Y is height above terrain (above pad in pre-v4 recordings)
+  centerOfMass?: Vec // v14 world location after mass changes, before any ground impact
   releaseAltitude: number // initial tail height in this recording's coordinates
   onPad: boolean // resting on the launcher before release or after rollback
   velocity: Vec
@@ -160,6 +181,10 @@ export interface Frame {
   mainTorn?: boolean
   drogueTorn?: boolean
   finFlow?: FinFlowMap
+  wake?: FinWakeMap // v18, only affected blades in the last interval
+  deflections?: Readonly<Record<string, number>> // achieved fractions when individual blades lag
+  pressureRatios?: Readonly<Record<string, number>> // local to free-stream dynamic pressure
+  hingeMoments?: Readonly<Record<string, number>> // v16, signed aerodynamic N·m per hinge
   finReference?: number // v8: fixed mixing reference at launch, meters from nose
   finPressure: number // estimated normal force per m² at full command
   maxFinLoad: number // largest absolute normal force on one control fin, N
@@ -168,9 +193,13 @@ export interface Frame {
   impulse: number // delivered through this sample, N·s
   phase: string
   apogee: number // max altitude so far
-  passedApogee?: boolean // first transition from ascent to descent
+  apogeeTime?: number // v14 time of the highest recorded tail sample
+  passedApogee?: boolean // descent from the highest sample so far
+  recoveryArmed?: boolean // v14 descent after burnout, independent of the altitude maximum
   deployedAt?: number // opening time of the active canopy, in flight seconds
   onGuide?: boolean
+  contactTime?: number // time of touchdown within the last recorder sample
+  crossflow?: { force: Vec; bySet: Vec[] } // passive forces in rocket.fins order, N
   dragForce?: Vec // body + canopy drag, in N
   steeringForce?: Vec // total force from the selected fins, in N
   steeringBySet?: ReadonlyMap<string, Vec> // resolved only when area shares no longer apply

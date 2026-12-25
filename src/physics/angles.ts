@@ -1,5 +1,4 @@
 import type { AngleTarget, FinAxes, Vec } from '../types.ts'
-import { mix } from './fins.ts'
 import { add, bodyAxes, dot, scale, transportRight, unit } from './vector.ts'
 
 const rad = Math.PI / 180
@@ -53,10 +52,10 @@ export function angleRequest(
   // Continue turning past a right angle. At the exact antipode either
   // half-turn is valid, so consistently choose the positive yaw direction.
   const gain = behind && lateral > 1e-10 ? 1 / lateral : 4
-  return mix({
+  return {
     pitch: pitch * gain,
     yaw: behind && lateral <= 1e-10 ? 1 : yaw * gain,
     roll: 4 * wrap(aim.bank - bank) * rad,
     power: 1,
-  })
+  }
 }

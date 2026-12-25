@@ -8,6 +8,7 @@ import type { Motor } from '../types.ts'
 import { DT, initialFrame, step } from './index.ts'
 import { G } from './airframe.ts'
 import { motorProfile } from './motor.ts'
+import { massProperties } from './inertia.ts'
 
 function near(actual: number, expected: number) {
   assert.ok(Math.abs(actual - expected) < 1e-10, `expected ${expected}, got ${actual}`)
@@ -69,6 +70,37 @@ test('an off-grid triangular peak preserves both partial intervals and its true 
   const second = step(config, first, emptyInput())
   near(first.thrust, 24.2)
   near(second.thrust, 1.8)
+})
+
+test('embedded mass and center samples follow time, including the motor mount offset', () => {
+  const c = defaults()
+  c.launcher = 'air'
+  c.rocket = { ...c.rocket, motorMountEnd: c.rocket.length + 0.01 }
+  c.motor = {
+    ...c.motor,
+    length: 0.1,
+    mass: 0.08,
+    propellant: 0.04,
+    curve: [
+      [0, 0],
+      [0.02, 5],
+      [0.04, 0],
+    ],
+    massSamples: [0.08, 0.05, 0.04],
+    cgSamples: [0.05, 0.06, 0.08],
+  }
+  const profile = motorProfile(c.motor)
+  near(profile.massAt(0, 0), 0.08)
+  near(profile.massAt(profile.impulse(0.01), 0.01), 0.065)
+  near(profile.massAt(profile.totalImpulse, 1), 0.04)
+  near(profile.centerAt(0.01), 0.055)
+  near(profile.centerAt(1), 0.08)
+  const dry = massProperties(c, c.rocket.dryMass).center
+  const first = step(c, initialFrame(c), emptyInput())
+  near(first.mass, c.rocket.dryMass + 0.065)
+  const motorCenter = c.rocket.motorMountEnd! - c.motor.length + profile.centerAt(DT / 2)
+  const motorMass = first.loadMass - c.rocket.dryMass
+  near(first.rotation!.center, (dry * c.rocket.dryMass + motorMass * motorCenter) / first.loadMass)
 })
 
 test('burnout includes a gap between pulses and excludes only the trailing zero samples', () => {

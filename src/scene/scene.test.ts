@@ -121,7 +121,7 @@ test('locked Chase and Nose stay parallel and centered through steering, zoom, r
   }
 })
 
-test('turns, vertical reversals and recovery never add an uncommanded roll', () => {
+test('turns, vertical reversals and recovery render exactly the recorded roll', () => {
   for (const config of [
     { ...defaults(), control: 'manual' as const, recovery: 'off' as const, elevation: 56, azimuth: 2 },
     { ...defaults(), recovery: 'off' as const, elevation: 90, windSpeed: 0 },
@@ -132,11 +132,20 @@ test('turns, vertical reversals and recovery never add an uncommanded roll', () 
     rec.input.yaw = 1
     rec.tick(14)
     let last = rocketPose(rec.run.frames[0], config.azimuth)
+    let bank = rec.run.frames[0].bank
     for (const frame of rec.run.frames.slice(1)) {
       const next = rocketPose(frame, config.azimuth)
       const swing = next.y.angleTo(last.y)
       assert.ok(swing <= Math.PI / 100 + 1e-7)
-      assert.ok(next.quaternion.angleTo(last.quaternion) <= swing + 1e-7)
+      // Asymmetric wake coverage can cause real bank even without Q/E.
+      // Check the signed twist after parallel transport of the right axis.
+      const expected = last.x
+        .clone()
+        .applyQuaternion(new T.Quaternion().setFromUnitVectors(last.y, next.y))
+        .applyAxisAngle(next.y, T.MathUtils.degToRad(frame.bank - bank))
+      assert.ok(next.x.distanceTo(expected) < 1e-7)
+      if (config.control === 'off') assert.ok(Math.abs(frame.bank) < 1e-7)
+      bank = frame.bank
       last = next
     }
   }
@@ -178,7 +187,7 @@ test('a fresh launch fixes an inverted saved orbit and keeps usable camera prefe
   assert.equal(launchView(saved, rec, 900, 600), saved)
 })
 
-test('3D keys follow the onboard axes at zero roll and after banking', () => {
+test('3D keys turn the nose along the onboard axes at zero roll and after banking', () => {
   const config = {
     ...defaults(),
     control: 'manual' as const,
@@ -195,7 +204,8 @@ test('3D keys follow the onboard axes at zero roll and after banking', () => {
       rec.toggle()
       updateKeys(rec, new Set([key]))
       rec.tick(0.01)
-      return vec(rec.frame.velocity)
+      // Aft surfaces first push the tail opposite the requested nose turn.
+      return vec(rec.frame.direction)
     }
     const pose = rocketPose({ ...new Recorder(config).frame, bank }, config.azimuth)
     assert.ok(move('KeyW').sub(move('KeyS')).dot(pose.z) > 0)

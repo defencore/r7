@@ -8,7 +8,7 @@ import { remainingBody } from './airflow.ts'
 import { finKey } from './fins.ts'
 import { initialFrame, step } from './index.ts'
 import { finLoads } from './loads.ts'
-import { norm, sub } from './vector.ts'
+import { dot, norm, sub } from './vector.ts'
 
 const idle = emptyInput()
 
@@ -29,6 +29,21 @@ function release(airSpeed: number): Config {
     recovery: 'off',
   }
 }
+
+test('an aft-only yaw command initially pushes the tail opposite to the nose rotation', () => {
+  const cfg = release(30)
+  const start = initialFrame(cfg)
+  const input = { ...idle, yaw: 0.5 }
+  const frame = step(cfg, start, input)
+  const right = start.referenceRight
+  assert.ok(dot(frame.steeringForce!, right) < 0)
+  assert.ok(frame.rotation!.rate.yaw > 0)
+  assert.ok(dot(frame.direction, right) > 0)
+  assert.ok(dot(sub(frame.velocity, start.velocity), right) < 0)
+  const replay = step(cfg, initialFrame(cfg, 13), input, 13)
+  assert.ok(dot(replay.steeringForce!, right) > 0)
+  assert.ok(replay.rotation!.rate.yaw > 0)
+})
 
 test('a command on the lost yaw pair cannot weaken the surviving pitch pair', () => {
   const cfg = release(240)

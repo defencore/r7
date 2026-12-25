@@ -1,5 +1,6 @@
 import { defaultServo } from '../physics/servo.ts'
-import { motors, rockets } from '../data/index.ts'
+import { motors, rockets } from '../data/examples.ts'
+import type { Catalog } from '../data/catalog.ts'
 import type { Config, Motor, Rocket } from '../types'
 import { defaultSite } from './site.ts'
 
@@ -50,10 +51,37 @@ export function preset(rocket: Rocket, available: Motor[]) {
   options = prefer(options, match.manufacturer)
   return {
     rocket,
-    motor: options.find(match.exact) ?? options[0] ?? available[0],
+    motor: rocket.embeddedMotor ?? options.find(match.exact) ?? options[0] ?? available[0],
     railLength: Math.round(rocket.length * 12) / 10,
     finIds: rocket.fins.filter((set) => set.freeform).map((set) => set.id),
   }
+}
+
+export function selectRocket(current: Config, rocket: Rocket, catalog: Catalog): Config {
+  const selection = preset(rocket, [...catalog.motors].reverse())
+  const config: Config = {
+    ...current,
+    ...selection,
+    main: { ...current.main, diameter: rocket.chuteDiameter ?? 0.6 },
+    control: selection.finIds.length ? current.control : 'off',
+  }
+  if (rocket.id !== current.rocket.id) {
+    delete config.hingePercent
+    delete config.finRouting
+  }
+  return config
+}
+
+// A replay can use an archived import. A new setup must have selectable parts.
+export function availableSetup(current: Config, catalog: Catalog): Config {
+  if (!catalog.rockets.some((r) => r.id === current.rocket.id))
+    return selectRocket(current, catalog.rockets[0], catalog)
+  if (
+    current.motor.id !== current.rocket.embeddedMotor?.id &&
+    !catalog.motors.some((m) => m.id === current.motor.id)
+  )
+    return { ...current, motor: preset(current.rocket, [...catalog.motors].reverse()).motor }
+  return current
 }
 
 export function defaults(): Config {

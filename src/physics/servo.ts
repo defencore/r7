@@ -1,9 +1,15 @@
-import type { Config, FinAxes, FinFlowMap, Servo, ServoState } from '../types.ts'
+import type { Config, FinAxes, FinFlowMap, Frame, Servo, ServoState } from '../types.ts'
 import type { airframe } from './airframe.ts'
-import { finFraction, finSide, type Command } from './fins.ts'
+import { DT } from './clock.ts'
+import type { Command } from './fins.ts'
+import { controlGroups, driveAxis, routedFraction } from './routing.ts'
 
 // Illustrative simulator settings, independent of any hardware profile.
 export const defaultServo: Servo = { model: 'rate', speed: 180, delayMs: 50 }
+export function servoTorque(servo: Servo) {
+  const torque = servo.stallTorque
+  return torque !== undefined && Number.isFinite(torque) && torque > 0 ? torque : 1
+}
 export const neutral = { pitch: 0, yaw: 0, roll: 0 }
 type Motion = Command & { servo?: ServoState; finFlow?: FinFlowMap; finReference?: number }
 
@@ -20,8 +26,9 @@ export function moveFins(
   request: Command,
   dt: number,
   bypassDelay = false,
+  moments?: Frame['hingeMoments'],
 ): Motion {
-  const { model, speed, delayMs } = config.servo
+  const { model, delayMs } = config.servo
   if (model === 'instant') return request
   const { pitch, yaw, roll, power } = request
   const prior = previous.servo
@@ -29,7 +36,7 @@ export function moveFins(
   const servo: ServoState = { target }
   let drive = target
   if (!bypassDelay && model === 'delay' && delayMs > 0) {
-    const ticks = Math.round(delayMs / (1000 * dt))
+    const ticks = Math.round(delayMs / (1000 * DT))
     if (ticks > 0) {
       const queue = prior?.pending ?? []
       const full = queue.length === ticks
@@ -42,23 +49,95 @@ export function moveFins(
     }
   }
 
-  // Move all axes together. The hinge with the furthest travel sets the
-  // shared step, so combining roll and pitch cannot exceed the rate limit.
-  if (same(previous, drive)) return { ...drive, power, servo }
+  const reference = unloadedMotion(config, geometry, previous, drive, dt)
+  const deflections =
+    moments && config.finLimit
+      ? trackHinges(config, geometry, previous, reference, drive, moments, dt)
+      : undefined
+  return { ...reference, power, servo, ...(deflections && { deflections }) }
+}
+
+function unloadedMotion(
+  config: Config,
+  geometry: ReturnType<typeof airframe>,
+  previous: Motion,
+  drive: FinAxes,
+  dt: number,
+): FinAxes {
+  const { speed } = config.servo
+  if (same(previous, drive)) return drive
+  // An independent row can reach its target while another row reverses.
+  // Within a shared mixer, interpolate together to respect every hinge limit.
+  const groups = controlGroups(config)
+  const distances = groups && { ...neutral }
+  const start = { pitch: previous.pitch, yaw: previous.yaw, roll: previous.roll }
   let travel = 0
-  for (const { fin, angle, key, offset } of geometry.hinges) {
-    if (!geometry.selected(fin) || previous.finFlow?.[key]?.detached) continue
-    const side = finSide(offset, previous.finReference)
-    const delta = finFraction(angle, drive, side) - finFraction(angle, previous, side)
-    travel = Math.max(travel, Math.abs(delta) * config.finLimit)
+  for (const blade of geometry.hinges) {
+    if (!geometry.selected(blade.fin) || previous.finFlow?.[blade.key]?.detached) continue
+    const delta =
+      routedFraction(config, blade, drive, previous.finReference) -
+      routedFraction(config, blade, start, previous.finReference)
+    const distance = Math.abs(delta) * config.finLimit
+    travel = Math.max(travel, distance)
+    if (distances) {
+      const axis = driveAxis(config, blade)
+      if (axis !== 'off') distances[axis] = Math.max(distances[axis], distance)
+    }
   }
-  if (travel <= speed * dt + 1e-12) return { ...drive, power, servo }
+  if (groups && distances && travel > speed * dt + 1e-12) {
+    const result = { ...drive }
+    for (const group of groups) {
+      const distance = Math.max(...group.map((axis) => distances[axis]))
+      if (distance <= speed * dt + 1e-12) continue
+      const fraction = (speed * dt) / distance
+      for (const axis of group) result[axis] = start[axis] + fraction * (drive[axis] - start[axis])
+    }
+    return result
+  }
+  if (travel <= speed * dt + 1e-12) return drive
   const fraction = (speed * dt) / travel
   return {
     pitch: previous.pitch + (drive.pitch - previous.pitch) * fraction,
     yaw: previous.yaw + (drive.yaw - previous.yaw) * fraction,
     roll: previous.roll + (drive.roll - previous.roll) * fraction,
-    power,
-    servo,
   }
+}
+
+// Each hinge follows the mixed, delayed reference independently. The last
+// completed sample supplies the aerodynamic load, so contact probes and
+// forecasts do not consume another command or integrate the delay twice.
+function trackHinges(
+  config: Config,
+  geometry: ReturnType<typeof airframe>,
+  previous: Motion,
+  reference: FinAxes,
+  drive: FinAxes,
+  moments: NonNullable<Frame['hingeMoments']>,
+  dt: number,
+) {
+  const limit = servoTorque(config.servo)
+  const step = (config.servo.speed * dt) / config.finLimit
+  let deflections: Record<string, number> | undefined
+  for (const blade of geometry.hinges) {
+    const { fin, key } = blade
+    if (!geometry.selected(fin) || previous.finFlow?.[key]?.detached) continue
+    const from = routedFraction(config, blade, previous, previous.finReference)
+    const nominal = routedFraction(config, blade, reference, previous.finReference)
+    // After falling behind, track the delayed target directly. A reversal
+    // must not keep driving a stalled blade toward an obsolete reference.
+    const goal =
+      previous.deflections?.[key] === undefined
+        ? nominal
+        : routedFraction(config, blade, drive, previous.finReference)
+    const delta = goal - from
+    // A resisting load reduces travel linearly to stall. Assistance cannot
+    // exceed the configured speed. The position brake holds at zero travel.
+    const moment = moments[key] ?? 0
+    const available = step * Math.max(0, Math.min(1, 1 + (Math.sign(delta) * moment) / limit))
+    const achieved = Math.abs(delta) <= available ? goal : from + Math.sign(delta) * available
+    if (Math.abs(achieved - nominal) < 1e-12) continue
+    deflections ??= {}
+    deflections[key] = achieved
+  }
+  return deflections
 }

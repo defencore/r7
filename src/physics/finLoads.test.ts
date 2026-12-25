@@ -22,9 +22,10 @@ function near(actual: number, expected: number, tolerance = 1e-9) {
 test('duplicate set names keep distinct UI and CSV labels in model order, including inactive sets', async () => {
   const cfg = manual()
   const base = cfg.rocket.fins[0]
-  const sets = ['Tail', 'Tail (1)', 'Tail', 'Front'].map((name, i) => ({
+  const sets = ['Tail', 'Tail (1)', 'Tail', 'Front', 'Tail', 'Tail (2)'].map((name, i) => ({
     ...base,
     id: 'set-' + i,
+    freeform: i < 4,
     name,
     count: 2,
   }))
@@ -34,7 +35,7 @@ test('duplicate set names keep distinct UI and CSV labels in model order, includ
   const labels = finSetLabels(sets)
   assert.deepEqual(
     sets.map(({ id }) => labels.get(id)),
-    ['Tail (2)', 'Tail (1)', 'Tail (3)', 'Front'],
+    ['Tail (2)', 'Tail (1)', 'Tail (3)', 'Front', 'Tail (4)', 'Tail (2) (1)'],
   )
   const frame = { ...initialFrame(cfg), yaw: 1, finPressure: 1 }
   const [head, values] = (await flightCsv(cfg, [frame]).text()).split('\r\n')
@@ -74,7 +75,10 @@ test('a short steering pulse survives the tick boundary, seek, storage and CSV e
   assert.equal(rec.frame.maxFinLoad, 0)
   const peaks = finPeaks(cfg, rec.run.frames)
   assert.equal(peaks[0].time, peak.time)
-  assert.equal(peaks[0].peak, peak.maxFinLoad)
+  // Opposite blades can see different pressures while moving in crossflow.
+  const samples = finLoads(cfg, peak)
+  assert.equal(peaks[0].peak, Math.abs(samples[0].normal))
+  assert.equal(Math.max(...peaks.map((p) => p.peak)), peak.maxFinLoad)
   assert.equal(peaks[1].peak, 0)
   rec.seek(1.01)
   const saved = JSON.parse(JSON.stringify(sessionData(rec, defaultView)))
@@ -99,8 +103,8 @@ test('a short steering pulse survives the tick boundary, seek, storage and CSV e
     yaw_requested: 1,
     yaw: 0.09,
     'Tail fins 1 [deg]': 1.8,
-    'Tail fins 1 normal [N]': peak.maxFinLoad,
-    'Tail fins 3 normal [N]': -peak.maxFinLoad,
+    'Tail fins 1 normal [N]': samples[0].normal,
+    'Tail fins 3 normal [N]': samples[2].normal,
   }))
     near(Number(row[header.indexOf(key)]), expected, 1e-7)
 })
@@ -150,7 +154,8 @@ test('roll gives opposing local loads without adding translational acceleration'
     near(fin.angle, cfg.servo.speed * DT)
   })
   assert.equal(positive[0].normal, positive[2].normal)
-  assert.ok(positive[0].normal > positive[4].normal)
+  assert.ok(positive[0].normal < positive[4].normal && positive[4].normal < 0)
+  assert.ok(roll.rotation!.rate.roll > 0 && reverse.rotation!.rate.roll < 0)
 })
 
 test('fin force respects speed, deflection, selection, guide, recovery and waypoint commands', () => {

@@ -1,8 +1,10 @@
-import type { Config, FinFlowMap, Fins, Frame, Rocket, Vec } from '../types.ts'
+import type { Config, FinFlowMap, FinWakeMap, Fins, Frame, Rocket, Vec } from '../types.ts'
+import { hingePercent, hingePosition } from './outline.ts'
 import { finCenter } from './inertia.ts'
 import { finKey } from './fins.ts'
 import { finSetLabels } from './finLabels.ts'
 import { missing } from './airflow.ts'
+import { findFlaps } from './flaps.ts'
 
 export const G = 9.80665
 export const gravity: Vec = { x: 0, y: -G, z: 0 }
@@ -39,7 +41,7 @@ function rootLengths(fin: Fins, area: number) {
 
 // Rough subsonic drag area in m². The body model combines base and nose
 // pressure drag with skin friction. A supplied Cd overrides the estimate.
-function estimate(rocket: Rocket) {
+function estimate(rocket: Rocket, percentages?: Config['hingePercent']) {
   const reference = (Math.PI * rocket.diameter ** 2) / 4
   const noseRatio = rocket.noseLength / rocket.diameter
   const nose = /ogive|haack|parabol/i.test(rocket.noseShape) ? 0.2 : 0.38
@@ -60,11 +62,22 @@ function estimate(rocket: Rocket) {
   for (const [id, area] of finAreas) partDragAreas.set(id, area * finDragPerArea)
 
   const labels = finSetLabels(rocket.fins)
-  const hinges = rocket.fins.flatMap((fin, stationIndex) => {
-    if (!fin.freeform) return []
+  // Upper bound on the extent in any direction, including fin deflection.
+  let reach = rocket.length + rocket.diameter
+  const blades = rocket.fins.flatMap((fin, stationIndex) => {
     const area = (finAreas.get(fin.id) ?? 0) / fin.count
     const center = finCenter(rocket, fin)
     const lengths = rootLengths(fin, area)
+    const pivot = hingePosition(fin, percentages && hingePercent(fin, percentages))
+    for (const [aft, span] of fin.points) {
+      reach = Math.max(
+        reach,
+        Math.abs(rocket.length - fin.offset - pivot) +
+          Math.abs(pivot - aft) +
+          Math.abs(span) +
+          rocket.diameter,
+      )
+    }
     // For 3+ uniformly spaced fins the squared projections onto either
     // lateral axis sum to count/2. A single fin or pair has just one axis.
     const projectedArea = area * (fin.count >= 3 ? 2 : 1)
@@ -73,9 +86,10 @@ function estimate(rocket: Rocket) {
       return {
         fin,
         stationIndex,
+        pivot,
         index: i + 1,
         key: finKey(fin.id, i + 1),
-        label: labels.get(fin.id)!,
+        label: labels.get(fin.id) ?? fin.name,
         angle,
         sin: Math.sin(angle),
         cos: Math.cos(angle),
@@ -99,6 +113,9 @@ function estimate(rocket: Rocket) {
       pitchArea: fin.count >= 3 ? area : area * sin ** 2,
       yawArea: fin.count >= 3 ? area : area * cos ** 2,
       crossArea: fin.count >= 3 ? 0 : area * sin * cos,
+      wakePitch: 0,
+      wakeYaw: 0,
+      wakeRoll: 0,
       pitchSum: fin.count === 1 ? area * sin : 0,
       yawSum: fin.count === 1 ? area * cos : 0,
     }
@@ -111,47 +128,77 @@ function estimate(rocket: Rocket) {
   for (const { fin, offset } of stations) dragMoment += (partDragAreas.get(fin.id) ?? 0) * offset
   const dragCenter = dragArea ? dragMoment / dragArea : rocket.length / 2
   const sparse = rocket.fins.some((fin) => fin.count < 3)
-  return { finAreas, dragArea, partDragAreas, hinges, stations, dragCenter, sparse }
+  return {
+    finAreas,
+    reach,
+    dragArea,
+    partDragAreas,
+    blades,
+    hinges: blades.filter((blade) => blade.fin.freeform),
+    stations,
+    dragCenter,
+    sparse,
+    flaps: findFlaps(stations),
+  }
 }
-const cache = new WeakMap<Rocket, ReturnType<typeof estimate>>()
+// Setups and recordings can share a rocket while using different hinge positions.
+const cache = new WeakMap<
+  Rocket | NonNullable<Config['hingePercent']>,
+  { rocket: Rocket; geometry: ReturnType<typeof estimate> }
+>()
 
 export function airframe(config: Config) {
-  const { rocket } = config
-  let geometry = cache.get(rocket)
-  if (!geometry) {
-    geometry = estimate(rocket)
-    cache.set(rocket, geometry)
+  const { rocket, hingePercent } = config
+  const key = hingePercent ?? rocket
+  let entry = cache.get(key)
+  if (!entry || entry.rocket !== rocket) {
+    entry = { rocket, geometry: estimate(rocket, hingePercent) }
+    cache.set(key, entry)
   }
+  const { geometry } = entry
   const selected = (fin: Fins) =>
     config.control !== 'off' && fin.freeform && config.finIds.includes(fin.id)
   let controlArea = 0
   for (const fin of rocket.fins) {
     if (selected(fin)) controlArea += geometry.finAreas.get(fin.id) ?? 0
   }
-  return { ...geometry, controlArea, selected, dragPitch: 0, dragYaw: 0 }
+  return { ...geometry, finRouting: config.finRouting, controlArea, selected, dragPitch: 0, dragYaw: 0 }
+}
+
+export function activeFlaps(geometry: ReturnType<typeof airframe>, version: number) {
+  if (version < 12 || !geometry.flaps.length) return
+  const pairs = geometry.flaps.filter(
+    ({ moving, fixed }) => geometry.selected(moving) && !geometry.selected(fixed.fin),
+  )
+  return pairs.length ? pairs : undefined
 }
 
 // Only rebuild the affected areas on frames with separation or blade loss.
 // The baseline geometry stays immutable for forecasts, replay and new flights.
 export function withFlow(
   base: ReturnType<typeof airframe>,
-  flow: FinFlowMap,
+  flow: FinFlowMap | undefined,
   time: number,
   finReference?: number,
+  wake?: FinWakeMap,
 ) {
   // A pending overload alone has no effect on the intact aerodynamic model.
-  if (!Object.values(flow).some((state) => state.stalled || state.detached)) return base
+  if (!wake && (!flow || !Object.values(flow).some((state) => state.stalled || state.detached)))
+    return base
   const partDragAreas = new Map(base.partDragAreas)
   const finAreas = new Map(base.finAreas)
   let { controlArea, dragArea, dragPitch, dragYaw } = base
   const stations = base.stations.map((s) => ({ ...s }))
   let moment = base.dragCenter * dragArea
-  const hinges = base.hinges.filter((h) => {
-    const state = flow[h.key]
-    if (!state) return true
+  const blades = base.blades.filter((h) => {
+    const state = flow?.[h.key]
+    const trail = wake?.[h.key]
+    if (!state && !trail) return true
     const lost = missing(state, time)
     const id = h.fin.id
-    const change = lost ? -(base.partDragAreas.get(id) ?? 0) / h.fin.count : (state.extraDragArea ?? 0)
+    // Baseline Cd is for the whole intact vehicle. Only the extra drag
+    // from flow separation uses the local wake pressure.
+    const change = lost ? -(base.partDragAreas.get(id) ?? 0) / h.fin.count : (state?.extraDragArea ?? 0)
     partDragAreas.set(id, (partDragAreas.get(id) ?? 0) + change)
     dragArea += change
     moment += change * h.offset
@@ -159,17 +206,26 @@ export function withFlow(
     const radial = finReference === undefined ? -h.radius : h.radius
     dragPitch += change * radial * h.cos
     dragYaw -= change * radial * h.sin
-    const reduction = h.area * (lost ? 1 : 1 - state.efficiency)
+    const effectiveness = lost ? 0 : (state?.efficiency ?? 1) * (trail?.pressureRatio ?? 1)
+    const reduction = h.area * (1 - effectiveness)
     finAreas.set(id, Math.max(0, (finAreas.get(id) ?? 0) - reduction))
     const station = stations[h.stationIndex]
     station.area = finAreas.get(id)!
-    const lostProjection = h.projectedArea * (lost ? 1 : 1 - state.efficiency)
+    if (trail) {
+      // A turned stream applies a normal load even on a fixed fin. Keep
+      // its first moments for the same translation and rotation solves.
+      const bias = h.projectedArea * effectiveness * trail.normal
+      station.wakePitch += bias * h.sin
+      station.wakeYaw += bias * h.cos
+      station.wakeRoll += bias * h.radius
+    }
+    const lostProjection = h.projectedArea * (1 - effectiveness)
     station.pitchArea = Math.max(0, station.pitchArea - lostProjection * h.sin ** 2)
     station.yawArea = Math.max(0, station.yawArea - lostProjection * h.cos ** 2)
     station.crossArea -= lostProjection * h.sin * h.cos
     station.pitchSum -= lostProjection * h.sin
     station.yawSum -= lostProjection * h.cos
-    controlArea -= reduction
+    if (base.selected(h.fin)) controlArea -= reduction
     return !lost
   })
   const dragCenter = dragArea > 0 ? moment / dragArea : base.dragCenter
@@ -182,7 +238,8 @@ export function withFlow(
     dragPitch,
     dragYaw,
     controlArea: controlArea > 1e-12 ? controlArea : 0,
-    hinges,
+    blades,
+    hinges: blades.filter((blade) => blade.fin.freeform),
     stations,
   }
 }

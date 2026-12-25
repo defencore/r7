@@ -38,8 +38,8 @@
   }
 }
 @media (max-width: 420px) {
-  /* The same body g is already shown in the summary above the table. */
-  .componentTable :is(th, td):nth-child(2) {
+  /* Only older recordings repeat the summary's body g on every row. */
+  .componentTable[data-shared-g='true'] :is(th, td):nth-child(2) {
     display: none;
   }
 }

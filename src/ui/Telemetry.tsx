@@ -1,3 +1,4 @@
+import { sampleTime } from '../physics/clock'
 import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react'
 import { AttitudeGlobe } from './AttitudeGlobe'
 import { FlightTimeline } from './FlightTimeline'
@@ -53,7 +54,7 @@ export function Telemetry({
           </div>
           <time>
             <span>T+</span>
-            {clock(f.time)}
+            {clock(sampleTime(f))}
           </time>
           <div className="missionName" title={rocket.name}>
             <span>{rocket.name}</span>
@@ -114,7 +115,7 @@ export function Telemetry({
             update()
           }}
         />
-        <time>T+{clock(f.time)}</time>
+        <time>T+{clock(sampleTime(f))}</time>
         <FlightTimeline run={rec.run} time={f.time} seek={seek} />
         <button
           className="iconBtn restart"

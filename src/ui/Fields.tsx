@@ -116,6 +116,7 @@ export function Slider(props: NumberProps) {
           background: `linear-gradient(90deg, var(--orange) ${fill}%, var(--rail) ${fill}%)`,
         }}
         onChange={(e) => change(e.currentTarget.valueAsNumber)}
+        onPointerUp={(e) => e.currentTarget.blur()}
       />
     </div>
   )

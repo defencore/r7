@@ -44,13 +44,16 @@ function run(config: Config, until: number, input = idle, start = initialFrame(c
 
 test('a complete flight burns all propellant and logs each event once', () => {
   const { frame, events } = run(example, 200)
+  const panels = ['Trim fins · 2', 'Trim fins · 4', 'Tail fins · 2', 'Tail fins · 4']
   assert.deepEqual(events, [
     'Ignition',
     'Liftoff',
     'Rail exit',
     'Burnout',
+    ...panels.map((name) => name + ' stalled'),
     'Apogee',
     'Main deployed',
+    ...panels.map((name) => name + ' flow restored'),
     'Touchdown',
   ])
   assert.equal(frame.landed, true)
@@ -125,7 +128,13 @@ test('a tube shields from wind, while free launch has no guide event', () => {
   assert.equal(frame.onGuide, true)
   assert.deepEqual(frame, run({ ...tube, windSpeed: 50 }, 0.15).frame)
   assert.ok(run(tube, 1).events.includes('Tube exit'))
-  assert.deepEqual(run({ ...example, launcher: 'free' }, 1).events, ['Ignition', 'Liftoff'])
+  const panels = ['Tail fins · 2', 'Tail fins · 4', 'Trim fins · 2', 'Trim fins · 4']
+  assert.deepEqual(run({ ...example, launcher: 'free' }, 1).events, [
+    'Ignition',
+    'Liftoff',
+    ...panels.map((name) => name + ' stalled'),
+    ...panels.map((name) => name + ' flow restored'),
+  ])
 })
 
 test('dual recovery delays main until descending through the selected altitude', () => {
@@ -160,7 +169,8 @@ test('selected freeform fin area affects pitch, yaw and attachment loads', () =>
   assert.ok(Math.abs(norm(all.direction) - 1) < 1e-10)
   const parts = loads(config, all)
   assert.equal(parts.length, config.rocket.parts.length + 1)
-  assert.ok(parts.every((load) => load.g === all.g && Number.isFinite(load.force)))
+  assert.ok(parts.every((load) => Number.isFinite(load.g) && Number.isFinite(load.force)))
+  assert.ok(parts.some((load) => Math.abs(load.g - all.g) > 1e-6))
   const tail = parts.find((load) => load.id === config.finIds[0])!
   assert.ok(tail.force > 0)
 })
@@ -201,7 +211,8 @@ test('CSV retains every sample and component and escapes untrusted spreadsheet f
   assert.ok(header.includes('Tail fins [g]') && header.includes('Trim fins [N]'))
   assert.ok(header.includes('motor [N]'))
   assert.ok(first.startsWith(`0.00,"'=1+1","Example ""A"", test"`))
-  assert.ok(second.startsWith('0.01,') && second.includes('"Ignition"'))
+  assert.ok(first.includes('"Ready","Ignition"'))
+  assert.ok(second.startsWith('0.01,') && second.includes('"Ignition",""'))
 })
 
 test('proportional keyboard commands and mixed fins stay inside the hinge limit', async () => {
@@ -232,12 +243,20 @@ test('proportional keyboard commands and mixed fins stay inside the hinge limit'
   }
 })
 
-test('opposite roll commands change bank symmetrically, and half power halves the turn', () => {
+test('opposite roll commands are symmetric and half power halves the turn below the rate limit', () => {
   const cfg: Config = { ...example, control: 'manual', windSpeed: 0, elevation: 90 }
-  const turn = (roll: number, power = 1) => run(cfg, 1, { ...idle, roll, power }).frame.bank
-  assert.ok(turn(1) > 0)
-  assert.equal(turn(-1), -turn(1))
-  assert.equal(turn(1, 0.5), turn(1) / 2)
+  const turn = (roll: number) => run(cfg, 1, { ...idle, roll }).frame
+  const full = turn(1)
+  assert.ok(full.bank > 0)
+  assert.ok(Math.abs(turn(-1).bank + full.bank) < 1e-10)
+  assert.equal(full.rotation!.rate.roll, 10 * Math.PI)
+  // The wake between rows depends on deflection. Check linear response
+  // below the rate limit on the single-row example.
+  const single = { ...cfg, rocket: rockets[1], motor: motors[1], finIds: [rockets[1].fins[0].id] }
+  const early = run(single, 0.2, { ...idle, roll: 1 }).frame
+  assert.ok(early.rotation!.rate.roll > 0 && early.rotation!.rate.roll < 10 * Math.PI)
+  const half = run(single, 0.2, { ...idle, roll: 1, power: 0.5 }).frame
+  assert.ok(Math.abs(half.bank - early.bank / 2) < 1e-10)
   const pitch = { ...idle, pitch: 1 }
   const halfPower = run(cfg, 1, { ...pitch, power: 0.5 }).frame
   assert.equal(halfPower.position.x, run({ ...cfg, finLimit: 10 }, 1, pitch).frame.position.x)

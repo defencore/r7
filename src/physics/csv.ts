@@ -1,12 +1,16 @@
+import { sampleTime } from './clock.ts'
+import { eventsBySample } from '../flight/events.ts'
 import type { Config, FinAxes, Frame, Vec } from '../types.ts'
 import { staticPressurePa } from '../flight/atmosphere.ts'
 import { recordedRotation } from '../flight/motionReadings.ts'
 import { CURRENT_PHYSICS, type PhysicsVersion } from './index.ts'
-import { airframe } from './airframe.ts'
+import { activeFlaps, airframe } from './airframe.ts'
+import { finLossEnabled, missing } from './airflow.ts'
 import { angleReadings } from './angles.ts'
-import { finSetLabels } from './finLabels.ts'
 import { motorProfile } from './motor.ts'
 import { finLoads, loads } from './loads.ts'
+import { hingePercent } from './outline.ts'
+import { servoTorque } from './servo.ts'
 
 // User-supplied model and motor names are spreadsheet data, never formulas.
 // Keep negative numeric measurements numeric and escape all text separately.
@@ -39,8 +43,12 @@ export function flightCsv(
   const profile = motorProfile(config.motor)
   // Units are SI. As in OpenRocket imports, part names need not be unique.
   const parts = [...config.rocket.parts.map((p) => p.name), config.motor.name + ' motor']
-  const labels = finSetLabels(config.rocket.fins)
-  const hinges = airframe(config).hinges.map((h) => labels.get(h.fin.id) + ' ' + h.index)
+  const geometry = airframe(config)
+  const hinges = geometry.hinges.map((h) => h.label + ' ' + h.index)
+  const fixed = geometry.blades.filter((blade) => !blade.fin.freeform)
+  const simulateLoss = version >= 7 && hinges.length ? +finLossEnabled(config, version) : ''
+  const trailingEdge =
+    version >= 12 ? +(config.trailingEdge !== false && !!activeFlaps(geometry, version)) : ''
   const header = [
     'time_s',
     'rocket',
@@ -138,6 +146,31 @@ export function flightCsv(
     'mach',
     'dynamic_pressure_Pa',
     'drag_factor',
+    'physics_version',
+    'simulate_fin_loss',
+    'trailing_edge_enabled',
+    'contact_time_s',
+    ...hinges.flatMap((name) => [name + ' root moment [N·m]', name + ' root limit [N·m]']),
+    'crossflow_x_N',
+    'crossflow_y_N',
+    'crossflow_z_N',
+    'center_of_mass_east_m',
+    'center_of_mass_altitude_m',
+    'center_of_mass_south_m',
+    ...fixed.flatMap(({ label, index }) => [
+      label + ' ' + index + ' stalled',
+      label + ' ' + index + ' efficiency',
+    ]),
+    'servo_stall_torque_N_m',
+    ...hinges.flatMap((name) => [
+      name + ' hinge position [%]',
+      name + ' hinge moment [N·m]',
+      name + ' servo demand [%]',
+    ]),
+    ...geometry.blades.flatMap(({ label, index }) => [
+      label + ' ' + index + ' wake pressure ratio',
+      label + ' ' + index + ' wake angle [deg]',
+    ]),
   ]
   const chunks = ['\ufeff' + header.map(field).join(',') + '\r\n']
   const rocket = field(config.rocket.name),
@@ -147,6 +180,12 @@ export function flightCsv(
   const directMode = config.control === 'manual' ? field('fins') : ''
   const { model, speed, delayMs } = config.servo
   const servo = field(model)
+  const stallTorque =
+    version >= 16 && geometry.controlArea && model !== 'instant'
+      ? precise(servoTorque(config.servo))
+      : ''
+  const pivots = geometry.hinges.map(({ fin }) => hingePercent(fin, config.hingePercent))
+  const events = eventsBySample(frames, version)
   let chunk = ''
   for (const [index, f] of frames.entries()) {
     const air = version >= 10 ? f.air : undefined
@@ -164,7 +203,7 @@ export function flightCsv(
       rocket,
       motor,
       field(f.phase),
-      field(f.events.join(' | ')),
+      field(events.get(f.time)?.join(' | ') ?? ''),
       config.siteEast,
       config.siteNorth,
       config.windSpeed,
@@ -202,7 +241,7 @@ export function flightCsv(
       value(f.maxFinLoad),
       ...fins.map((fin) => value(fin.normal)),
       value(f.airspeed),
-      value(profile.thrustAt(f.time)),
+      value(profile.thrustAt(sampleTime(f))),
       value(f.impulse),
       value(profile.totalImpulse),
       value(f.loadMass),
@@ -252,7 +291,53 @@ export function flightCsv(
       precise(air?.mach),
       precise(air?.dynamicPressure),
       precise(air?.dragFactor),
+      version,
+      simulateLoss,
+      trailingEdge,
+      precise(f.contactTime),
     )
+    // Only overloads record root moments. A blank does not imply zero load.
+    for (const fin of fins) {
+      const overload = version >= 8 ? fin.overload : undefined
+      row.push(precise(overload?.moment), precise(overload?.limit))
+    }
+    // fin_x/y/z_N remain the steering contribution. Fixed blades can stall
+    // and contribute to crossflow without any steering command.
+    if (version >= 13) row.push(...xyz(f.crossflow?.force))
+    else row.push('', '', '')
+    if (version >= 14 && f.centerOfMass) row.push(...xyz(f.centerOfMass))
+    else row.push('', '', '')
+    for (const { key } of fixed) {
+      const flow = f.finFlow?.[key]
+      if (version >= 13) row.push(+!!flow?.stalled, value(flow?.efficiency ?? 1))
+      else row.push('', '')
+    }
+    row.push(stallTorque)
+    for (const [i, fin] of fins.entries()) {
+      // The detachment interval still carried a load. Later samples have no hinge.
+      if (version < 16 || !fin.active || missing(f.finFlow?.[geometry.hinges[i].key], f.time)) {
+        row.push('', '', '')
+        continue
+      }
+      row.push(
+        pivots[i],
+        precise(fin.hingeMoment),
+        fin.servoLoad === undefined ? '' : precise(fin.servoLoad * 100),
+      )
+    }
+    // Wake is sampled over the preceding interval. The guide-exit sample
+    // still describes constrained motion, even though it ends off the guide.
+    const previous = frames[index - 1]
+    const free =
+      version >= 18 && f.time > 0 && !f.onPad && !f.onGuide && !previous?.onPad && !previous?.onGuide
+    for (const { key } of geometry.blades) {
+      if (!free || missing(f.finFlow?.[key], f.time)) {
+        row.push('', '')
+        continue
+      }
+      const wake = f.wake?.[key]
+      row.push(precise(wake?.pressureRatio ?? 1), precise(wake?.angle ?? 0))
+    }
     chunk += row.join(',') + '\r\n'
     if (chunk.length >= 262144) {
       chunks.push(chunk)

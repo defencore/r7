@@ -6,11 +6,20 @@ coverage/
 generated_images/
 playwright-report/
 test-results/
+playwright/.auth/
+.cache/
+.vite/
 
 # Local settings, credentials and editor files
 .DS_Store
 .idea/
 .vscode/
+.aws/
+.ssh/
+.npmrc
+*~
+*.bak
+*.swp
 *.local
 .env
 .env.*
@@ -19,9 +28,10 @@ test-results/
 *.key
 
 # Personal designs, motor profiles and flight log exports
-*.ork
-*.eng
-*.csv
+*.[oO][rR][kK]
+*.[eE][nN][gG]
+*.[rR][sS][eE]
+*.[cC][sS][vV]
 !/public/examples/astra-x1.ork
 !/public/examples/kestrel.ork
 !/public/examples/nimbus-xl.ork

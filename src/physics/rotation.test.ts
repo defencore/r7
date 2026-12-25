@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaults } from '../flight/models.ts'
+import { motors, rockets } from '../data/examples.ts'
+import { defaults, preset } from '../flight/models.ts'
 import { createRecording, emptyInput, Recorder } from '../flight/recorder.ts'
 import { resume, sessionData } from '../flight/cache.ts'
 import { defaultView } from '../scene/camera.ts'
 import type { Config, FinAxes } from '../types.ts'
-import { DT, initialFrame, step } from './index.ts'
+import { airframe, withFlow } from './airframe.ts'
+import { CURRENT_PHYSICS, DT, initialFrame, step } from './index.ts'
+import { finLoads } from './loads.ts'
 import { integrateRates } from './rotation.ts'
 import { massProperties } from './inertia.ts'
 import { dot, norm, sub } from './vector.ts'
@@ -113,13 +116,129 @@ test('spin persists in drag-free flight after release and is damped in air', () 
   const config = { ...release, rocket: { ...release.rocket, cd: 0 } }
   const start = initialFrame(config)
   start.rotation!.rate.roll = 1
-  const free = step(config, start, idle)
-  near(free.rotation!.rate.roll, 1)
-  near(free.rotation!.torque.roll, 0)
-  near(free.bank, (DT * 180) / Math.PI)
+  let free = start
+  for (let i = 1; i <= 100; ++i) {
+    free = step(config, free, idle)
+    near(free.rotation!.rate.roll, 1)
+    near(free.rotation!.torque.roll, 0)
+    near(free.bank, (i * DT * 180) / Math.PI)
+  }
   const air = step(release, start, idle)
   assert.ok(air.rotation!.rate.roll > 0 && air.rotation!.rate.roll < 1)
   assert.ok(air.rotation!.torque.roll < 0)
+})
+
+test('at equal spin and airspeed, shifting mass away from the axis slows the decay', () => {
+  function coast(type: 'bodytube' | 'masscomponent') {
+    // Same exterior and total mass. A thin tube carries more axial inertia
+    // than a solid cylinder of the same radius, length and mass.
+    const parts = release.rocket.parts.map((part) =>
+      part.type === 'bodytube' ? { ...part, type } : part,
+    )
+    const cfg = { ...release, rocket: { ...release.rocket, parts } }
+    const start = initialFrame(cfg)
+    start.rotation!.rate.roll = 5
+    return step(cfg, start, idle)
+  }
+  const tube = coast('bodytube')
+  const solid = coast('masscomponent')
+  near(tube.mass, solid.mass)
+  near(tube.airspeed, solid.airspeed)
+  assert.ok(tube.rotation!.inertia.roll > solid.rotation!.inertia.roll)
+  assert.ok(tube.rotation!.rate.roll > solid.rotation!.rate.roll)
+  assert.ok(tube.bank > solid.bank)
+})
+
+test('roll damping integrates squared radius over the surviving rectangular blades', () => {
+  const span = 0.08,
+    chord = 0.12
+  const fin = {
+    ...release.rocket.fins[0],
+    count: 4,
+    points: [
+      [0, 0],
+      [0, span],
+      [chord, span],
+      [chord, 0],
+    ] as [number, number][],
+  }
+  const rocket = { ...release.rocket, fins: [fin] }
+  const cfg = { ...release, rocket }
+  const base = airframe(cfg)
+  const r = rocket.diameter / 2
+  const meanSquare = r ** 2 + r * span + span ** 2 / 3
+  for (const lost of [0, 2, 4]) {
+    const start = initialFrame(cfg)
+    start.rotation!.rate.roll = 1
+    // Opposite losses leave the center on the axis, isolating passive roll.
+    const flow = Object.fromEntries(
+      [0, 2, 1, 3]
+        .slice(0, lost)
+        .map((i) => [
+          base.blades[i].key,
+          { detached: true, detachedAt: 0, stalled: false, efficiency: 1 },
+        ]),
+    )
+    start.finFlow = flow
+    const geometry = withFlow(base, flow, DT, start.finReference)
+    const projected = 2 * (4 - lost) * span * chord
+    const damping =
+      start.air!.density *
+      start.airspeed *
+      (projected * meanSquare + 0.5 * geometry.dragArea * rocket.diameter ** 2)
+    const { inertia, rate, torque } = step(cfg, start, idle).rotation!
+    near(rate.roll, inertia.roll / (inertia.roll + DT * damping))
+    near(torque.roll, -damping * rate.roll)
+  }
+})
+
+test('roll decays in either direction after the last rate-limited blade reaches neutral', () => {
+  const model = preset(
+    rockets.find((r) => r.name === 'Nimbus XL')!,
+    motors,
+  )
+  const cfg: Config = {
+    ...defaults(),
+    ...model,
+    control: 'manual',
+    windSpeed: 0,
+    elevation: 90,
+    recovery: 'off',
+    finIds: [model.finIds[0]],
+    hingePercent: { [model.finIds[0]]: 26 },
+  }
+  const run = (roll: number) => {
+    const rec = new Recorder(cfg)
+    rec.toggle()
+    rec.tick(0.9)
+    rec.input.roll = roll
+    rec.tick(0.3)
+    const releaseIndex = rec.index
+    rec.release()
+    rec.tick(0.4)
+    const frames = rec.run.frames.slice(releaseIndex)
+    const neutral = frames.findIndex((f) => {
+      const blades = finLoads(cfg, f).filter((h) => h.active)
+      return blades.length === 4 && blades.every((h) => !h.detached && Math.abs(h.angle) < 1e-9)
+    })
+    assert.ok(neutral > 0)
+    const coast = frames.slice(neutral, neutral + 11)
+    assert.equal(coast.length, 11)
+    for (const [i, frame] of coast.entries()) {
+      assert.equal(frame.roll, 0)
+      const spin = roll * frame.rotation!.rate.roll
+      assert.ok(spin > 0)
+      if (i) {
+        const previous = coast[i - 1]
+        assert.ok(spin < roll * previous.rotation!.rate.roll)
+        assert.ok(roll * (frame.bank - previous.bank) > 0)
+      }
+    }
+    return coast.at(-1)!.bank - coast[0].bank
+  }
+  const clockwise = run(1)
+  assert.ok(clockwise > 1)
+  near(run(-1), -clockwise)
 })
 
 test('a crosswind creates a restoring moment and a parachute acts through its tether', () => {
@@ -208,4 +327,26 @@ test('v5 flights keep their prescribed roll through restore and upgrade on a new
   restored.reset()
   assert.ok(restored.frame.rotation)
   assert.equal(restored.saved[0].physicsVersion, 5)
+})
+
+test('v16 preserves its original spin decay when reloaded and switches on a new flight', () => {
+  const rec = new Recorder(release)
+  rec.run = createRecording(release, [], 16)
+  rec.input.roll = 1
+  rec.toggle()
+  rec.tick(0.2)
+  rec.release()
+  rec.tick(0.2)
+  near(rec.run.frames[20].rotation!.rate.roll, 7.684186445395192)
+  near(rec.run.frames[21].rotation!.rate.roll, 1.05446367484767)
+  near(rec.frame.bank, 72.76447975057499)
+  const restored = resume(JSON.parse(JSON.stringify(sessionData(rec, defaultView))), {
+    rockets: [release.rocket],
+    motors: [release.motor],
+  })!.rec
+  assert.equal(restored.run.physicsVersion, 16)
+  assert.deepEqual(restored.run.frames, rec.run.frames)
+  restored.reset()
+  assert.equal(restored.run.physicsVersion, CURRENT_PHYSICS)
+  assert.equal(restored.saved[0].physicsVersion, 16)
 })

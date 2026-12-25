@@ -1,3 +1,4 @@
+import { sampleTime } from '../physics/clock.ts'
 import { add, scale, sub } from '../physics/vector.ts'
 import type { Frame, Rocket, Vec } from '../types.ts'
 import { balloonHeight, targetPosition, type Target } from './models.ts'
@@ -72,11 +73,13 @@ function crosses(a: Vec, b: Vec, padding: number, profile: Profile): boolean {
   return false
 }
 
-type Sample = Pick<Frame, 'position' | 'direction' | 'time'>
+type Sample = Pick<Frame, 'position' | 'direction' | 'time' | 'contactTime'>
 
 export function touchesBalloon(rocket: Rocket, target: Target, previous: Sample, current: Sample) {
-  const a = sub(previous.position, targetPosition(target, previous.time))
-  const b = sub(current.position, targetPosition(target, current.time))
+  // Both positions in the sweep must refer to the same instant, including
+  // a touchdown partway through the final recorder tick.
+  const a = sub(previous.position, targetPosition(target, sampleTime(previous)))
+  const b = sub(current.position, targetPosition(target, sampleTime(current)))
   const radius = rocket.diameter / 2
   const reach = balloonHeight / 2 + rocket.length + radius
   for (const axis of ['x', 'y', 'z'] as const) {

@@ -4,11 +4,23 @@ import { defaults } from '../flight/models.ts'
 import { emptyInput } from '../flight/recorder.ts'
 import type { Config } from '../types.ts'
 import { DT, initialFrame, step } from './index.ts'
+import { finCenter } from './inertia.ts'
 import { finLoads } from './loads.ts'
 
 function manual(servo: Partial<Config['servo']> = {}): Config {
   const cfg = defaults()
+  // Isolate the unloaded rate and delay by putting each axis through the
+  // uniform-pressure centroid. Loaded actuators are tested separately.
+  const hingePercent = Object.fromEntries(
+    cfg.rocket.fins.map((fin) => {
+      const aft = fin.points.map(([x]) => x)
+      const first = Math.min(...aft)
+      const center = finCenter(cfg.rocket, fin).offset - fin.offset
+      return [fin.id, (100 * (center - first)) / (Math.max(...aft) - first)]
+    }),
+  )
   return {
+    hingePercent,
     ...cfg,
     launcher: 'air',
     control: 'manual',
@@ -26,7 +38,7 @@ const neutral = emptyInput()
 const right = { ...neutral, yaw: 1 }
 const left = { ...neutral, yaw: -1 }
 
-test('default servo moves at 180°/s and stops exactly at full travel and neutral', () => {
+test('unloaded default servo moves at 180°/s and stops exactly at full travel and neutral', () => {
   const cfg = manual()
   assert.equal(cfg.servo.model, 'rate')
   assert.equal(cfg.servo.speed, 180)

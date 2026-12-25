@@ -60,10 +60,11 @@ test('Mach depends on airspeed including wind, tube shielding and touchdown heig
   const tube = initialFrame({ ...cfg, launcher: 'tube', railLength: 1 })
   assert.equal(tube.air!.mach, 0)
   assert.equal(tube.air!.dynamicPressure, 0)
-  const landing = { ...start, position: { x: 0, y: 0.001, z: 0 }, velocity: { x: 10, y: -5, z: 0 } }
+  const landing = { ...start, position: { x: 0, y: 0.12, z: 0 }, velocity: { x: 10, y: -5, z: 0 } }
   const ground = step(cfg, landing, idle)
   assert.ok(ground.landed)
-  near(ground.air!.pressure, staticPressurePa(cfg.siteAltitude)!)
+  assert.ok(ground.position.y > 0)
+  near(ground.air!.pressure, staticPressurePa(cfg.siteAltitude + ground.position.y)!)
 })
 
 test('wave drag and normal response stay continuous through the speed of sound', () => {
@@ -102,7 +103,8 @@ test('wave drag and normal response stay continuous through the speed of sound',
 })
 
 test('transonic airframe drag shares one force budget with the unscaled canopy', () => {
-  const cfg = airRelease(375)
+  // Axial motion isolates drag from rotational loads on offset components.
+  const cfg = { ...airRelease(375), elevation: 90 }
   cfg.recovery = 'single'
   const prev = { ...initialFrame(cfg), time: 0.02, main: true, deployedAt: 0 }
   const frame = step(cfg, prev, idle)
@@ -146,7 +148,8 @@ test('a shifted CG produces the corresponding thrust moment and reverses on mirr
 })
 
 test('v9 recordings retain the exponential atmosphere and on-axis inertia until reset', () => {
-  const cfg = airRelease(375)
+  // Axial motion isolates drag from rotational loads on offset components.
+  const cfg = { ...airRelease(375), elevation: 90 }
   const rec = new Recorder(cfg)
   rec.run = createRecording(cfg, [], 9)
   rec.toggle()

@@ -39,7 +39,7 @@ test('a dip during powered flight leaves recovery armed for the later apogee', (
     launcher: 'air',
     airSpeed: 10,
     airAltitude: 250,
-    elevation: 1,
+    elevation: 3,
     windSpeed: 0,
     control: 'manual',
     servo: { ...defaults().servo, model: 'instant' },
@@ -49,16 +49,21 @@ test('a dip during powered flight leaves recovery armed for the later apogee', (
   rec.input.pitch = -1
   rec.tick(1)
   rec.input.pitch = 0
-  rec.tick(5)
+  rec.tick(7)
   const frames = rec.run.frames
   const dip = frames.find((f) => f.velocity.y < 0)!
   const burnout = frames.find((f) => f.events.includes('Burnout'))!
-  const opening = frames.find((f) => f.main)!
-  assert.ok(dip.thrust > 0 && dip.apogee > dip.releaseAltitude && !dip.passedApogee)
+  const opening = frames.find((f) => f.main)
+  assert.ok(opening)
+  assert.ok(dip.thrust > 0 && dip.apogee > dip.releaseAltitude && !dip.recoveryArmed && !dip.main)
   assert.ok(burnout.velocity.y > 0 && !burnout.passedApogee)
   assert.ok(opening.time > burnout.time && opening.velocity.y < 0)
   assert.ok(opening.apogee > burnout.apogee && opening.events.includes('Apogee'))
-  assert.equal(frames.filter((f) => f.events.includes('Apogee')).length, 1)
+  assert.deepEqual(
+    rec.run.events.filter((e) => e.label === 'Apogee'),
+    [{ label: 'Apogee', time: rec.peaks.altitudeTime }],
+  )
+  assert.ok(rec.peaks.altitudeTime > burnout.time)
 })
 
 test('an ongoing descent triggers automatic recovery at burnout while v8 retains its first dip', () => {
@@ -69,7 +74,11 @@ test('an ongoing descent triggers automatic recovery at burnout while v8 retains
   rec.tick(3)
   const burnout = rec.run.frames.find((f) => f.events.includes('Burnout'))!
   assert.ok(burnout.velocity.y < 0 && burnout.main && burnout.passedApogee)
-  assert.deepEqual(burnout.events, ['Burnout', 'Apogee', 'Main deployed'])
+  assert.deepEqual(burnout.events, ['Burnout', 'Main deployed'])
+  const peak = rec.run.events.find((e) => e.label === 'Apogee')!
+  assert.equal(peak.time, rec.peaks.altitudeTime)
+  assert.ok(peak.time < burnout.time)
+  assert.ok(!rec.run.frames.some((f) => f.time < burnout.time && (f.main || f.recoveryArmed)))
   const first = step(config, initialFrame(config, 8), idle, 8)
   const dip = step(config, first, idle, 8)
   assert.ok(dip.thrust > 0 && dip.main && dip.passedApogee)

@@ -29,6 +29,19 @@ test('rotation has no invented start values and respects signed, unwrapped rolls
   assert.deepEqual(recordedRotation(frames, 1, 0), first)
 })
 
+test('touchdown rates use the elapsed part of the last recorder interval', () => {
+  const contact = { ...pose(0.02, 1.5), contactTime: 0.015 }
+  const frames = [pose(0, 0), pose(0.01, 1), contact]
+  const reading = recordedRotation(frames, 2, 0)
+  near(reading.rotationSpeed, 100)
+  near(reading.rollRate, 100)
+  near(reading.rollAcceleration, 0)
+  near(
+    recordedRotation([...frames.slice(0, 2), { ...contact, bank: 2 }], 2, 0).rollAcceleration,
+    200 / 0.015,
+  )
+})
+
 test('animated pose changes include tilt, even without roll, and ignore stationary poses', () => {
   const tilted = { ...pose(1, 0), direction: { x: 0, y: 0, z: -1 } }
   const frames = [pose(0, 0), tilted, { ...tilted, time: 2 }]

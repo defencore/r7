@@ -362,3 +362,57 @@ test('preflight servo motion is continuous at release, preserved in the log and 
     assert.deepEqual(restored.run, rec.run)
   }
 })
+
+test('aiming the launcher and editing the pivot preserve the servo test, not the recorded motion', () => {
+  const cfg = defaults()
+  const library = { rockets: [cfg.rocket], motors: [cfg.motor] }
+  for (const launcher of ['rail', 'tube'] as const) {
+    for (const model of ['instant', 'rate', 'delay'] as const) {
+      const rec = new Recorder({
+        ...cfg,
+        control: 'manual',
+        launcher,
+        servo: { model, speed: 100, delayMs: 30 },
+      })
+      const setup = rec.run
+      rec.input.yaw = 1
+      rec.tick(0.02)
+      const initial = rec.controls.yaw
+      if (model === 'delay') assert.equal(initial, 0)
+      const direction = rec.frame.direction
+      rec.configure({ azimuth: 135, elevation: 30 })
+      assert.notDeepEqual(rec.frame.direction, direction)
+      assert.equal(rec.controls.yaw, initial)
+      const hingePercent = { [cfg.finIds[0]]: 0 }
+      rec.configure({ hingePercent })
+      assert.equal(rec.run, setup)
+      assert.equal(rec.input.yaw, 1)
+      rec.tick(0.02)
+      if (model === 'delay') assert.equal(rec.controls.yaw * cfg.finLimit, 1)
+      rec.tick(0.35)
+      assert.equal(rec.controls.yaw, 1)
+      assert.equal(rec.frame.time, 0)
+      assert.equal(rec.frame.yaw, 0)
+      assert.equal(rec.frame.maxFinLoad, 0)
+      assert.equal(rec.run.inputs.length, 0)
+      const reload = () =>
+        resume(JSON.parse(JSON.stringify(sessionData(rec, defaultView))), library)!.rec
+      const restored = reload()
+      assert.equal(restored.controls.yaw, 0)
+      assert.equal(restored.run.config.azimuth, 135)
+      assert.deepEqual(restored.run.config.hingePercent, hingePercent)
+      rec.toggle()
+      assert.equal(rec.controls.yaw, 0)
+      assert.equal(rec.input.yaw, 1)
+      rec.tick(0.02)
+      assert.ok(rec.frame.onGuide)
+      assert.equal(rec.frame.yaw, 0)
+      assert.equal(rec.run.frames[0].servo, undefined)
+      rec.reset()
+      rec.configure({ hingePercent: { [cfg.finIds[0]]: 95 } })
+      const history = reload()
+      assert.deepEqual(history.saved[0], setup)
+      assert.equal(history.run.config.hingePercent?.[cfg.finIds[0]], 95)
+    }
+  }
+})

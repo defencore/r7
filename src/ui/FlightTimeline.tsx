@@ -1,3 +1,4 @@
+import { sampleTime } from '../physics/clock'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { DT } from '../physics'
 import { traces, traceY } from '../flight/traces'
@@ -38,6 +39,7 @@ export function FlightTimeline({ run, time, seek, detailed }: Props) {
   const { frames } = run
   const last = frames.length - 1
   const end = frames[last].time
+  const duration = sampleTime(frames[last])
   const sample = frames[Math.round(time / DT)] ?? frames[0]
   const cursor = end ? (100 * sample.time) / end : 0
   const chart = useRef<HTMLDivElement>(null)
@@ -147,12 +149,12 @@ export function FlightTimeline({ run, time, seek, detailed }: Props) {
         </div>
         <div className="ticks">
           {Array.from({ length: ticks + 1 }, (_, i) => (
-            <span key={i}>{Number((((end || 60) * i) / ticks).toFixed(end < 2 ? 2 : 1))}s</span>
+            <span key={i}>{Number((((duration || 60) * i) / ticks).toFixed(end < 2 ? 2 : 1))}s</span>
           ))}
         </div>
         <input
           aria-label={detailed ? 'Combined chart time' : 'Flight timeline'}
-          aria-valuetext={sample.time.toFixed(2) + ' s, ' + describe(sample)}
+          aria-valuetext={sampleTime(sample).toFixed(2) + ' s, ' + describe(sample)}
           type="range"
           min="0"
           step={DT}
@@ -171,7 +173,7 @@ export function FlightTimeline({ run, time, seek, detailed }: Props) {
         {preview && (
           <div className="tracePreview" style={{ left: (100 * preview.time) / end + '%' }}>
             <div style={{ left: Math.min(-4, Math.max(4 - 154, (-154 * preview.time) / end)) }}>
-              <strong>T+{preview.time.toFixed(2)} s</strong>
+              <strong>T+{sampleTime(preview).toFixed(2)} s</strong>
               {lines.map(({ key, name, unit, color, read }) => (
                 <div key={key}>
                   <i style={{ background: color }} />

@@ -1,4 +1,5 @@
-import type { AngleTarget, Config, Frame, Motor, Rocket } from '../types.ts'
+import type { AngleTarget, Config, Frame } from '../types.ts'
+import type { Catalog } from '../data/catalog.ts'
 import { CURRENT_PHYSICS, physicsVersions } from '../physics/index.ts'
 import { defaultServo } from '../physics/servo.ts'
 import { appendFrame, createRecording, emptyInput, Recorder, type Recording } from './recorder.ts'
@@ -6,7 +7,6 @@ import { defaultSite, moveOnMap } from './site.ts'
 import type { View } from '../scene/camera.ts'
 
 const key = 'r7.session.v1'
-type Library = { rockets: Rocket[]; motors: Motor[] }
 type StoredRun = Pick<Recording, 'id' | 'targets' | 'inputs'> & {
   version?: number
   config: Omit<
@@ -29,6 +29,7 @@ type StoredRun = Pick<Recording, 'id' | 'targets' | 'inputs'> & {
 interface StoredSession {
   current: StoredRun
   previous: StoredRun[]
+  archived?: Catalog
   cursor: number
   rate: number
   power: number
@@ -54,9 +55,12 @@ function compact(run: Recording): StoredRun {
   }
 }
 
-function rebuild(data: StoredRun, library: Library): Recording | undefined {
+function rebuild(data: StoredRun, library: Catalog): Recording | undefined {
   const rocket = library.rockets.find((r) => r.id === data.config.rocket)
-  const motor = library.motors.find((m) => m.id === data.config.motor)
+  const motor =
+    rocket?.embeddedMotor?.id === data.config.motor
+      ? rocket.embeddedMotor
+      : library.motors.find((m) => m.id === data.config.motor)
   if (!rocket || !motor || !Array.isArray(data.inputs) || data.count > 60001 || data.count < 1) return
   // Recordings made before geographic coordinates only have offsets in the atlas.
   const { siteEast = 0, siteNorth = 0, siteLatitude, siteLongitude } = data.config
@@ -99,13 +103,36 @@ function rebuild(data: StoredRun, library: Library): Recording | undefined {
   return run
 }
 
-export function sessionData(rec: Recorder, view: View): StoredSession {
+// Keep one copy of each removed design or profile while a recording needs it.
+function missingItems<T extends { id: string }>(used: T[], available: T[]) {
+  const missing = new Map<string, T>()
+  for (const item of used) {
+    if (!available.some((entry) => entry.id === item.id)) missing.set(item.id, item)
+  }
+  return [...missing.values()]
+}
+
+export function sessionData(rec: Recorder, view: View, catalog?: Catalog, limit = 5): StoredSession {
+  const previous = rec.saved.filter((r) => r !== rec.run).slice(0, limit)
+  const runs = [rec.run, ...previous]
+  let archived: Catalog | undefined
+  if (catalog) {
+    const rockets = missingItems(
+      runs.map((r) => r.config.rocket),
+      catalog.rockets,
+    )
+    const motors = missingItems(
+      runs
+        .filter((r) => r.config.motor.id !== r.config.rocket.embeddedMotor?.id)
+        .map((r) => r.config.motor),
+      catalog.motors,
+    )
+    if (rockets.length || motors.length) archived = { rockets, motors }
+  }
   return {
     current: compact(rec.run),
-    previous: rec.saved
-      .filter((r) => r !== rec.run)
-      .slice(0, 5)
-      .map(compact),
+    previous: previous.map(compact),
+    archived,
     cursor: rec.index,
     rate: rec.rate,
     power: rec.input.power,
@@ -116,7 +143,13 @@ export function sessionData(rec: Recorder, view: View): StoredSession {
   }
 }
 
-export function resume(data: StoredSession, library: Library) {
+export function resume(data: StoredSession, catalog: Catalog) {
+  const library = data.archived
+    ? {
+        rockets: [...catalog.rockets, ...data.archived.rockets],
+        motors: [...catalog.motors, ...data.archived.motors],
+      }
+    : catalog
   const current = rebuild(data.current, library)
   if (!current) return
   const previous = data.previous
@@ -153,7 +186,7 @@ export function resume(data: StoredSession, library: Library) {
   return { rec, view }
 }
 
-export function readSession(library: Library) {
+export function readSession(library: Catalog) {
   try {
     const data = localStorage.getItem(key)
     if (data) return resume(JSON.parse(data), library)
@@ -162,15 +195,14 @@ export function readSession(library: Library) {
   }
 }
 
-export function saveSession(rec: Recorder, view: View) {
-  const data = sessionData(rec, view)
-  for (;;) {
+export function saveSession(rec: Recorder, view: View, catalog: Catalog, allowTrim = true) {
+  for (let limit = Math.min(5, rec.saved.length); limit >= 0; limit--) {
     try {
-      localStorage.setItem(key, JSON.stringify(data))
+      localStorage.setItem(key, JSON.stringify(sessionData(rec, view, catalog, limit)))
       return true
     } catch {
-      if (!data.previous.length) return false
-      data.previous.pop()
+      if (!allowTrim) return false
     }
   }
+  return false
 }

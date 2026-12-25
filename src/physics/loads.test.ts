@@ -9,6 +9,7 @@ import { airframe, density } from './airframe.ts'
 import { flightCsv } from './csv.ts'
 import { DT, initialFrame, loads, step } from './index.ts'
 import { loadFactors } from './loads.ts'
+import { attachmentMotion } from './rigidLoads.ts'
 import { add, dot, norm, scale, sub } from './vector.ts'
 
 const g0 = 9.80665
@@ -80,7 +81,8 @@ test('turning loads balance the integrated forces along the axis used for thrust
     const next = step(config, prev, { ...idle, yaw: 1, pitch: -0.5 })
     const mass = (prev.mass - next.mass) / Math.log(prev.mass / next.mass)
     const thrust = scale(prev.direction, next.thrust)
-    const force = add(thrust, add(next.dragForce!, next.steeringForce!))
+    assert.ok(next.crossflow)
+    const force = add(add(thrust, next.crossflow.force), add(next.dragForce!, next.steeringForce!))
     const specific = add(scale(sub(next.velocity, prev.velocity), 1 / DT), { x: 0, y: g0, z: 0 })
     near(norm(sub(force, scale(specific, mass))), 0)
     const axial = dot(force, prev.direction)
@@ -89,7 +91,9 @@ test('turning loads balance the integrated forces along the axis used for thrust
     near(next.lateralG, norm(sub(force, scale(prev.direction, axial))) / (mass * g0))
     assert.ok(next.lateralG > 0 && norm(sub(next.direction, prev.direction)) > 0)
     const motor = loads(config, next).find((part) => part.id === 'motor')!
-    near(motor.force, norm(sub(scale(specific, mass - config.rocket.dryMass), thrust)))
+    const { motorSpecific } = attachmentMotion(config, next, config.rocket, airframe(config), specific)
+    near(motor.g, norm(motorSpecific) / g0)
+    near(motor.force, norm(sub(scale(motorSpecific, mass - config.rocket.dryMass), thrust)))
     prev = next
   }
 })
@@ -166,7 +170,7 @@ test('passive drop uses air-relative dynamic pressure across field level and sea
   config.airSpeed = 0
   config.windSpeed = 4
   config.windAzimuth = 90
-  config.rocket = { ...config.rocket, diameter: 0.1, cd: 0.5 }
+  config.rocket = { ...config.rocket, diameter: 0.1, cd: 0.5, fins: [] }
   const referenceArea = Math.PI * 0.05 ** 2
   let prev = initialFrame(config)
   for (let i = 0; i < 200; ++i) {
@@ -176,6 +180,7 @@ test('passive drop uses air-relative dynamic pressure across field level and sea
     const { x, y, z } = next.velocity
     const q = (rho / 2) * ((x - 4) ** 2 + y ** 2 + z ** 2)
     const expectedDrag = q * 0.5 * referenceArea
+    assert.equal(next.crossflow, undefined)
     near(norm(next.dragForce!), expectedDrag)
     near(next.g, expectedDrag / (g0 * prev.mass))
     assert.ok(!next.landed)
@@ -227,11 +232,18 @@ test('a main deployment preserves the partially open drogue load for the precedi
   near(next.canopyDragArea, area)
   // Implicit drag uses the new velocity and the start-of-interval density.
   const pressure = 0.5 * standardAir(config.siteAltitude + prev.position.y).density * next.speed ** 2
-  const acceleration = (pressure * (area + airframe(config).dragArea)) / prev.mass
-  near(next.g, acceleration / g0)
+  near(next.canopyLoad!, pressure * area)
+  assert.ok(next.crossflow)
+  const dragPerArea = scale(next.velocity, -pressure / next.speed)
+  const drag = scale(dragPerArea, area + airframe(config).dragArea)
+  const acceleration = scale(add(drag, next.crossflow.force), 1 / prev.mass)
+  near(next.g, norm(acceleration) / g0)
   const chute = config.rocket.parts.find((part) => part.type === 'parachute')!
   const attachment = loads(config, next).find((load) => load.id === chute.id)!
-  near(attachment.force, Math.abs(pressure * area - chute.mass * acceleration))
+  const motion = attachmentMotion(config, next, config.rocket, airframe(config), acceleration)
+  const local = motion.partSpecific(chute, -1)
+  near(attachment.g, norm(local) / g0)
+  near(attachment.force, norm(sub(scale(dragPerArea, area), scale(local, chute.mass))))
 })
 
 test('a low Cd override divides one drag budget across body and both fin sets', () => {

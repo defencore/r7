@@ -9,6 +9,7 @@
   --selected: #f588421f;
   --selected-ink: #ffb288;
   --peak: #ffa16c;
+  --warning: #ffac94;
   --orange: #ff9960;
   --on-orange: #081329;
   color-scheme: dark;
@@ -209,6 +210,25 @@
 .finTable td:nth-child(3) {
   width: 24%;
 }
+.finTable:has(.hingeMoment) :is(th, td):nth-child(3) {
+  width: auto;
+}
+.finTable th small,
+.finTable .servoLoad {
+  display: block;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.finTable .servoLoad.atLimit,
+.finDetails .servoLoad.atLimit {
+  color: var(--warning, #b2331a);
+  font-weight: 700;
+}
+.finDetails .hingeMoment {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+}
 .finPeak {
   flex-wrap: wrap;
   gap: 3px 7px;
@@ -224,7 +244,7 @@
   text-decoration: underline;
 }
 .finDetails {
-  max-height: clamp(52px, 100cqh - 414px, 148px);
+  max-height: clamp(52px, 100cqh - 414px, 184px);
   overflow-y: auto;
   overscroll-behavior: contain;
   margin-bottom: 6px;
@@ -244,6 +264,10 @@
   min-width: 54px;
   overflow-wrap: anywhere;
 }
+.finDetails td:has(.hingeMoment),
+.finDetails td:first-child:has(small) {
+  vertical-align: top;
+}
 .finDetails small {
   display: block;
   color: var(--muted);
@@ -253,8 +277,29 @@
 .finTable .finStatus,
 .finDetails .finStatus {
   display: block;
+  white-space: normal;
   color: var(--warning, #b2331a);
   font-weight: 750;
+}
+.finTable .finWake,
+.finDetails .finWake {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.35em;
+  font-weight: 550;
+  color: var(--trace-altitude, #305a8d);
+}
+.finDetails .finWake {
+  justify-content: flex-end;
+  color: #98ddff;
+}
+.finDetails .passiveWake {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 2px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 .finDetails .loadSummary {
   font-size: 11px;
@@ -300,7 +345,7 @@
 }
 @container flight (max-height: 510px) {
   .finDetails {
-    max-height: clamp(49px, 100cqh - 352px, 115px);
+    max-height: clamp(49px, 100cqh - 330px, 134px);
     margin-bottom: 3px;
   }
   .finDetails th,

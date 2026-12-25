@@ -22,11 +22,16 @@ export function Manual({ rec, update }: { rec: Recorder; update: () => void }) {
   } = rec
   if (c.control === 'off' || !c.finIds.length || frame.main || frame.drogue || frame.landed) return null
   const locked = rec.reviewing || rec.complete
+  const guided = rec.started && frame.onGuide
   const aim = rec.angleTarget
   const cmd = rec.controls
   const live = locked || (rec.started && !rec.playing) ? (frame.servo?.target ?? cmd) : rec.input
   const fins = 'Fins ±' + +(cmd.power * c.finLimit).toFixed(1) + '°'
   const roll = +((((frame.bank % 360) + 540) % 360) - 180).toFixed(1)
+  const rollRate =
+    rec.started && !guided && frame.rotation
+      ? +((frame.rotation.rate.roll * 180) / Math.PI).toFixed(1)
+      : undefined
   const { model, speed, delayMs } = c.servo
   const response =
     model === 'instant' ? 'Instant' : speed + '°/s' + (model === 'delay' ? ' · ' + delayMs + ' ms' : '')
@@ -106,11 +111,16 @@ export function Manual({ rec, update }: { rec: Recorder; update: () => void }) {
             ) : (
               <span className="finStatus">
                 <span className="bank">Roll {roll}°</span>
-                <span
-                  title={frame.onGuide ? 'Fins stay centered on the launch guide' : 'Servo response'}
-                >
-                  {frame.onGuide ? 'On guide' : response}
-                </span>
+                {rollRate === undefined ? (
+                  <span title={guided ? 'Fins stay centered until guide exit' : 'Servo response'}>
+                    {guided ? 'On guide' : response}
+                  </span>
+                ) : (
+                  <span className="rollRate" title={'Current roll rate · Servo response ' + response}>
+                    Rate {rollRate > 0 ? '+' : ''}
+                    {rollRate}°/s
+                  </span>
+                )}
               </span>
             )}
           </div>

@@ -1,3 +1,4 @@
+import { sampleTime } from '../physics/clock.ts'
 import { rocketPose } from '../scene/orientation.ts'
 import type { Frame } from '../types.ts'
 
@@ -6,15 +7,16 @@ export function cgOffsetMm(frame: Pick<Frame, 'rotation'>) {
   return offset && 1000 * Math.hypot(offset.right, offset.down)
 }
 
-type PoseSample = Pick<Frame, 'time' | 'direction' | 'bank' | 'referenceRight'>
+type PoseSample = Pick<Frame, 'time' | 'contactTime' | 'direction' | 'bank' | 'referenceRight'>
 
 // The log measures the animation as recorded. It never advances the vehicle
 // or derives rotation from controls. A single pose has no measured rate.
 export function recordedRotation(frames: readonly PoseSample[], index: number, azimuth: number) {
   const current = frames[index]
   const prev = frames[index - 1]
-  if (!current || !prev || current.time <= prev.time) return {}
-  const elapsed = current.time - prev.time
+  if (!current || !prev) return {}
+  const elapsed = sampleTime(current) - sampleTime(prev)
+  if (elapsed <= 0) return {}
   const from = rocketPose(prev, azimuth).quaternion
   const to = rocketPose(current, azimuth).quaternion
   const delta = to.multiply(from.invert())
@@ -24,8 +26,8 @@ export function recordedRotation(frames: readonly PoseSample[], index: number, a
   // Recorded bank is already unwrapped, including across complete turns.
   const rollRate = (current.bank - prev.bank) / elapsed
   const before = frames[index - 2]
-  if (!before || before.time >= prev.time) return { rotationSpeed, rollRate }
-  const prevRate = (prev.bank - before.bank) / (prev.time - before.time)
-  const rollAcceleration = (2 * (rollRate - prevRate)) / (current.time - before.time)
+  if (!before || sampleTime(before) >= sampleTime(prev)) return { rotationSpeed, rollRate }
+  const prevRate = (prev.bank - before.bank) / (sampleTime(prev) - sampleTime(before))
+  const rollAcceleration = (2 * (rollRate - prevRate)) / (sampleTime(current) - sampleTime(before))
   return { rotationSpeed, rollRate, rollAcceleration }
 }

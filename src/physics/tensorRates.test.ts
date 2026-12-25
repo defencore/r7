@@ -36,10 +36,13 @@ test('tensor integration reduces to the axial solver with equal transverse momen
   const damping = { transverse: 20, yaw: 50, cross: -3, roll: 4 }
   for (const scale of [1, 10000]) {
     const applied = { pitch: -0.4 * scale, yaw: 0.6 * scale, roll: -scale }
-    const expected = integrateRates(symmetric, start, applied, damping, dt)
-    const actual = integrateTensorRates(symmetric, start, applied, damping, dt)
-    for (const key of ['rate', 'acceleration', 'torque'] as const) {
-      for (const axis of ['pitch', 'yaw', 'roll'] as const) near(actual[key][axis], expected[key][axis])
+    for (const version of [13, 14, 15, 16, 17, 18]) {
+      const expected = integrateRates(symmetric, start, applied, damping, dt, version)
+      const actual = integrateTensorRates(symmetric, start, applied, damping, dt, version)
+      for (const key of ['rate', 'acceleration', 'torque'] as const) {
+        for (const axis of ['pitch', 'yaw', 'roll'] as const)
+          near(actual[key][axis], expected[key][axis])
+      }
     }
   }
 })
@@ -84,4 +87,43 @@ test('coupled damping dissipates rotation and the reported moment includes it', 
     near(step.torque.roll, -3 * roll)
     rate = step.rate
   }
+})
+
+const slender = {
+  center: 0.5,
+  offset: { right: 0, down: 0 },
+  inertia: { pitch: 0.001, yaw: 1, roll: 1 },
+  products: { pitchYaw: 0, pitchRoll: 0, yawRoll: 0 },
+}
+
+test('a small transverse principal moment introduces no external torque during free rotation', () => {
+  // The same tensor with the principal axis aligned to pitch and rotated
+  // in the pitch/yaw plane. The second case has large products of inertia.
+  const gap = slender.inertia.yaw - slender.inertia.pitch
+  for (const [x, y] of [
+    [1, 0],
+    [0.6, 0.8],
+  ]) {
+    const tensor = {
+      ...slender,
+      inertia: { pitch: 1 - gap * x * x, yaw: 1 - gap * y * y, roll: 1 },
+      products: { ...slender.products, pitchYaw: -gap * x * y },
+    }
+    let rate = { pitch: x, yaw: y, roll: 20 }
+    for (let i = 0; i < 8; i++) {
+      const state = integrateRates(tensor, rate, zero, free, dt)
+      rate = state.rate
+      near(Math.hypot(...Object.values(state.torque)), 0)
+      near(rate.pitch * x + rate.yaw * y, 1)
+      near(Math.hypot(rate.yaw * x - rate.pitch * y, rate.roll), 20)
+    }
+  }
+})
+
+test('v14 recordings reproduce the original tensor iteration', () => {
+  const start = { pitch: 1, yaw: 0, roll: 20 }
+  const state = integrateRates(slender, start, zero, free, dt, 14)
+  near(state.rate.pitch, 1.0000029475127103, 1e-13)
+  near(state.rate.yaw, -0.1736278368916519, 1e-13)
+  near(state.rate.roll, 19.999246320008194, 1e-13)
 })

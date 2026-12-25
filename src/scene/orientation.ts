@@ -22,6 +22,26 @@ export function rocketPose(frame: Pose, azimuth: number) {
   }
 }
 
+const up = new T.Vector3(0, 1, 0)
+const drag = new T.Vector3()
+const canopyWorld = new T.Quaternion()
+
+// The cords extend along local +Y. Body and canopy share the recorded drag
+// direction. Rebuild the pose even when slack so seeks never reuse a past tilt.
+export function setChuteOrientation(
+  chute: T.Object3D,
+  craft: T.Object3D,
+  frame: Pick<Frame, 'dragForce' | 'canopyLoad'>,
+  physicsVersion: number,
+) {
+  chute.quaternion.copy(craft.quaternion).invert()
+  if (physicsVersion < 13 || !frame.dragForce || (frame.canopyLoad ?? 0) <= 1e-6) return
+  const force = drag.copy(frame.dragForce).length()
+  if (force > 1e-6 && Number.isFinite(force)) {
+    chute.quaternion.multiply(canopyWorld.setFromUnitVectors(up, drag.divideScalar(force)))
+  }
+}
+
 export interface Orientation {
   elevation: number
   upAngle: number

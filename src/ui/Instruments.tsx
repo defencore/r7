@@ -14,7 +14,8 @@ export function AttitudeCue({ angles, frame }: { angles: Orientation; frame: Fra
   const y = -Math.cos(upAngle * rad) * 33
   const horizon = 62 * Math.sin(elevation * rad)
   const noseDirection = elevation >= 0 ? 'UP' : 'DOWN'
-  const climb = frame.landed ? 0 : frame.velocity.y
+  // The final frame still represents motion immediately before contact.
+  const climb = frame.velocity.y
   return (
     <div
       className="attitudeCue"

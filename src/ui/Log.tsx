@@ -1,11 +1,14 @@
+import { sampleTime, timeAtTick } from '../physics/clock'
 import { useMemo, useState } from 'react'
 import { ChartNoAxesCombined, Download, ListOrdered } from 'lucide-react'
 import { DT } from '../physics'
+import { servoTorque } from '../physics/servo'
 import { motorProfile } from '../physics/motor'
 import { airframe } from '../physics/airframe'
 import { angleReadings } from '../physics/angles'
 import { flightCsv } from '../physics/csv'
 import { clock } from '../flight/models'
+import { axisReadings } from '../flight/axisReadings'
 import { formatSite } from '../flight/site'
 import type { Recorder, Recording } from '../flight/recorder'
 import type { Frame } from '../types'
@@ -60,6 +63,11 @@ function ServoReadings({ run, sample }: { run: Recording; sample?: Frame }) {
             Servo speed <b>{servo.speed} °/s</b>
           </span>
         )}
+        {run.physicsVersion >= 16 && mode !== 'instant' && (
+          <span>
+            Stall torque <b>{servoTorque(servo)} N·m</b>
+          </span>
+        )}
         {mode === 'delay' && (
           <span>
             Command delay <b>{servo.delayMs} ms</b>
@@ -76,11 +84,13 @@ function ServoReadings({ run, sample }: { run: Recording; sample?: Frame }) {
             </tr>
           </thead>
           <tbody>
-            {(['pitch', 'yaw', 'roll'] as const).map((axis) => (
+            {axisReadings(run.config, sample).map(({ axis, requested, applied, reason }) => (
               <tr key={axis}>
                 <td>{axis[0].toUpperCase() + axis.slice(1)}</td>
-                <td>{((sample.servo?.target[axis] ?? sample[axis]) * 100).toFixed(2)} %</td>
-                <td>{(sample[axis] * 100).toFixed(2)} %</td>
+                <td>{(requested * 100).toFixed(2)} %</td>
+                <td title={reason} aria-label={reason}>
+                  {applied === undefined ? 'N/A' : (applied * 100).toFixed(2) + ' %'}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -237,16 +247,17 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
   const { config, frames } = run
   const { motor, rocket } = config
   const profile = motorProfile(motor)
+  const last = frames.at(-1)!
+  const sampleLabel =
+    sample.contactTime === undefined ? clock(sample.time) : sample.contactTime.toFixed(4) + ' s'
   const stats = useMemo(() => {
-    let delivered = 0,
-      peakSpeed = 0,
+    let peakSpeed = 0,
       peakG = 0
     for (const frame of frames) {
-      delivered += frame.thrust * DT
       peakSpeed = Math.max(peakSpeed, frame.speed)
       peakG = Math.max(peakG, frame.g)
     }
-    return { delivered, peakSpeed, peakG }
+    return { peakSpeed, peakG }
   }, [frames, frames.length])
   const cd = airframe(config).dragArea / (Math.PI * (rocket.diameter / 2) ** 2)
   return (
@@ -256,7 +267,7 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
           Top speed <b>{stats.peakSpeed.toFixed(2)} m/s</b>
         </span>
         <span>
-          Max altitude <b>{frames.at(-1)!.apogee.toFixed(2)} m</b>
+          Max altitude <b>{last.apogee.toFixed(2)} m</b>
         </span>
         <span>
           Peak load <b>{stats.peakG.toFixed(2)} g</b>
@@ -264,6 +275,12 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
       </div>
       <table aria-label="Motor and flight conditions">
         <tbody>
+          <tr>
+            <td>Flight model</td>
+            <td>
+              {rocket.name} · Physics v{run.physicsVersion}
+            </td>
+          </tr>
           <tr>
             <td>Motor</td>
             <td>
@@ -273,9 +290,21 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
           <tr>
             <td>Recorded / total impulse</td>
             <td>
-              {stats.delivered.toFixed(2)} / {profile.totalImpulse.toFixed(2)} N·s
+              {last.impulse.toFixed(2)} / {profile.totalImpulse.toFixed(2)} N·s
             </td>
           </tr>
+          {sample.centerOfMass && (
+            <tr>
+              <td>Center of mass altitude</td>
+              <td>{sample.centerOfMass.y.toFixed(3)} m above field</td>
+            </tr>
+          )}
+          {last.contactTime !== undefined && (
+            <tr>
+              <td>Touchdown</td>
+              <td>{last.contactTime.toFixed(4)} s</td>
+            </tr>
+          )}
           <tr>
             <td>Curve peak</td>
             <td>
@@ -300,7 +329,7 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
           </tr>
           {run.physicsVersion >= 4 && (
             <tr>
-              <td>Altitude at {clock(sample.time)}</td>
+              <td>Altitude at {sampleLabel}</td>
               <td>
                 {sample.position.y.toFixed(2)} m relative to field ·{' '}
                 {(sample.position.y + config.siteAltitude).toFixed(2)} m ASL
@@ -331,9 +360,9 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
         </tbody>
       </table>
       <p className="note">
-        At {clock(sample.time)}, curve thrust is {profile.thrustAt(sample.time).toFixed(2)} N. The thrust
-        chart shows the mean over each 0.01 s interval. Speed is relative to the ground. Airspeed
-        includes the effect of wind. G-load is the modeled accelerometer reading.
+        At {sampleLabel}, curve thrust is {profile.thrustAt(sampleTime(sample)).toFixed(2)} N. The thrust
+        chart shows the mean over each interval. Speed is relative to the ground. Airspeed includes the
+        effect of wind. G-load is the modeled accelerometer reading.
         {config.launcher === 'air' && ' The initial 0 g is a reference before the first interval.'}
       </p>
     </>
@@ -418,7 +447,7 @@ export function Log({ rec, close, update }: { rec: Recorder; close: () => void; 
           />
           <div className="row logCursor">
             <b>
-              {clock(time)} · {sample.phase}
+              {clock(sampleTime(sample))} · {sample.phase}
             </b>
             <button
               className="primary"
@@ -454,7 +483,7 @@ export function Log({ rec, close, update }: { rec: Recorder; close: () => void; 
                   key={i}
                   onClick={() => setTime(e.time)}
                 >
-                  <time>{clock(e.time)}</time>
+                  <time>{clock(timeAtTick(run.frames, e.time))}</time>
                   {e.label}
                 </button>
               ))}
@@ -494,7 +523,7 @@ export function Log({ rec, close, update }: { rec: Recorder; close: () => void; 
                     ['G-load', sample.g, 'g'],
                     ['Axial load', sample.axialG, 'g'],
                     ['Lateral load', sample.lateralG, 'g'],
-                    ['Max fin load', sample.maxFinLoad, 'N'],
+                    ['Max fin steering force', sample.maxFinLoad, 'N'],
                     ...(sample.canopyLoad === undefined
                       ? []
                       : [['Canopy load', sample.canopyLoad, 'N']]),

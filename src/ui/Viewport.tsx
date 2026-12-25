@@ -1,3 +1,4 @@
+import { sampleTime } from '../physics/clock'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import {
   ArrowUp,
@@ -95,15 +96,20 @@ function FlightControls({ rec }: { rec: Recorder }) {
 function FlightState({ phase, frame, started }: { phase: string; frame: Frame; started: boolean }) {
   let lost = 0
   let stalled = 0
+  let overloaded = 0
   for (const fin of Object.values(frame.finFlow ?? {})) {
     if (fin.detached) lost++
-    else if (fin.stalled) stalled++
+    else {
+      if (fin.stalled) stalled++
+      if (fin.overload) overloaded++
+    }
   }
   const warnings: string[] = []
   if (frame.mainTorn) warnings.push('Main torn')
   if (frame.drogueTorn) warnings.push('Drogue torn')
   if (lost) warnings.push(lost === 1 ? '1 fin lost' : lost + ' fins lost')
   if (stalled) warnings.push(stalled === 1 ? 'Fin stall' : stalled + ' fins stalled')
+  if (overloaded) warnings.push('Fin overload')
   const summary = warnings.join(' · ')
   return (
     <div className="state glass" title={summary || undefined}>
@@ -371,14 +377,8 @@ export function Viewport({ aim, site, rec, reset, view, change, expanded, expand
       </button>
       {rec.complete && !rec.reviewing && (
         <div className="touchdown glass">
-          <b>
-            {rec.frame.phase === 'No liftoff'
-              ? 'Flight ended'
-              : rec.frame.landed
-                ? 'Touchdown'
-                : 'Time limit'}
-          </b>
-          <span>{clock(rec.frame.time)}</span>
+          <b>{rec.frame.onPad ? 'Flight ended' : rec.frame.landed ? 'Touchdown' : 'Time limit'}</b>
+          <span>{clock(sampleTime(frame))}</span>
           <span>Range {Math.hypot(frame.position.x, frame.position.z).toFixed(1)} m</span>
           {!!popped.length && (
             <span>

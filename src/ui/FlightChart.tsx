@@ -1,3 +1,4 @@
+import { sampleTime } from '../physics/clock'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { LocateFixed } from 'lucide-react'
@@ -48,10 +49,11 @@ const hints: Partial<Record<Metric, string>> = {
   Altitude: 'Height of the tail relative to the field in current recordings',
   'G-load': 'Total accelerometer load including support on the launcher',
   'Lateral g': 'Magnitude perpendicular to the body axis at the start of each interval',
-  'Max fin': 'Largest estimated normal force on any single fin',
+  'Max fin':
+    'Largest steering force on one fin. Airflow can overload a fin even at 0 N of steering force.',
   Speed: 'Speed relative to the ground, including vertical motion',
   Airspeed: 'Speed relative to the surrounding air',
-  Thrust: 'Mean motor thrust over the preceding 0.01 s',
+  Thrust: 'Mean motor thrust over the preceding interval',
   Pressure: 'Static air pressure at this height above sea level',
   Mach: 'Airspeed divided by the local speed of sound. The dashed line marks Mach 1.',
   'CG offset': 'Distance of the center of mass from the body axis',
@@ -102,7 +104,13 @@ function plot(
     const i = index(t)
     const time = frames[i].time
     const value = values[i]
-    return { x: x(time), y: value === undefined ? bottom : y(value), time, value }
+    return {
+      seconds: sampleTime(frames[i]),
+      x: x(time),
+      y: value === undefined ? bottom : y(value),
+      time,
+      value,
+    }
   }
   const lines = series.segments.map((indices) => {
     const path = indices.map((i) => trim(x(frames[i].time)) + ',' + trim(y(values[i]!)))
@@ -224,12 +232,12 @@ function SingleChart({
               type="button"
               aria-label="Jump to peak"
               aria-describedby={peakId}
-              title={`Jump to the recorded peak at ${peak.time.toFixed(2)} s`}
+              title={`Jump to the recorded peak at ${peak.seconds.toFixed(2)} s`}
               onClick={() => onSeek(peak.time)}
             >
               <LocateFixed aria-hidden="true" />
               <span id={peakId}>
-                Peak {reading(peak.value)} {unit} · {peak.time.toFixed(2)} s
+                Peak {reading(peak.value)} {unit} · {peak.seconds.toFixed(2)} s
               </span>
             </button>
           )}
@@ -245,7 +253,7 @@ function SingleChart({
         aria-valuemin={0}
         aria-valuemax={duration}
         aria-valuenow={cursor.time}
-        aria-valuetext={`${cursor.time.toFixed(2)} s, ${reading(cursor.value)} ${unit}`}
+        aria-valuetext={`${cursor.seconds.toFixed(2)} s, ${reading(cursor.value)} ${unit}`}
         onKeyDown={key}
         onPointerMove={inspect}
         onPointerDown={(e) => {
@@ -376,7 +384,7 @@ function SingleChart({
               .map((m) => (
                 <b key={m.label}>{m.label}</b>
               ))}
-            {preview.time.toFixed(2)} s · {reading(preview.value)} {unit}
+            {preview.seconds.toFixed(2)} s · {reading(preview.value)} {unit}
           </div>
         )}
       </div>

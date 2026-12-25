@@ -18,13 +18,14 @@ import {
   Sun,
   Upload,
 } from 'lucide-react'
-import { balloon, defaults, preset } from './flight/models'
+import { availableSetup, balloon, defaults, selectRocket } from './flight/models'
 import { angleKey, keyPower, steeringKeys, updateKeys } from './flight/keyboard'
 import { readSession, saveSession } from './flight/cache'
 import { Recorder } from './flight/recorder'
 import { canDeploy } from './physics/recovery'
 import { defaultView, restoreView, selectCamera, cameras, type View } from './scene/camera'
-import { Library, readCatalog } from './ui/Library'
+import { persistRemoval, readCatalog, type Catalog } from './data/catalog'
+import { Library } from './ui/Library'
 import { Site } from './ui/Site'
 import { Setup } from './ui/Setup'
 import { Telemetry } from './ui/Telemetry'
@@ -62,7 +63,7 @@ export default function App() {
   const save = useEffectEvent(() => {
     window.clearTimeout(pendingViewSave.current)
     pendingViewSave.current = undefined
-    setCached(saveSession(rec, view))
+    setCached(saveSession(rec, view, catalog))
   })
   // Orbit and zoom can change every frame. Serialize the flight archive once
   // the camera settles, or immediately on a flight state change or reload.
@@ -75,6 +76,7 @@ export default function App() {
     save()
   }, [
     rec.run,
+    rec.run.config,
     rec.rate,
     rec.input.power,
     rec.playing,
@@ -103,9 +105,9 @@ export default function App() {
   }
   const close = () => setPanel(null)
   const reset = useCallback(() => {
-    rec.reset()
+    rec.reset(availableSetup(rec.run.config, catalog))
     update()
-  }, [rec])
+  }, [rec, catalog])
   const toggle = useCallback(() => {
     rec.toggle()
     setDrawer(false)
@@ -120,7 +122,7 @@ export default function App() {
         const rotation = ((patch.azimuth - config.azimuth) * Math.PI) / 180
         setView((v) => ({ ...v, orbit: v.orbit + rotation }))
       }
-      rec.reset({ ...config, ...patch })
+      rec.configure(patch)
       update()
     },
     [rec],
@@ -140,18 +142,21 @@ export default function App() {
     [rec, change],
   )
   function select(rocket: Rocket, motor?: Motor) {
-    if (motor) change({ motor })
-    else {
-      const current = rec.run.config
-      const selection = preset(rocket, [...catalog.motors].reverse())
-      change({
-        ...selection,
-        main: { ...current.main, diameter: rocket.chuteDiameter ?? 0.6 },
-        control: selection.finIds.length ? current.control : 'off',
-      })
-    }
+    const current = rec.run.config
+    rec.reset(
+      motor ? { ...availableSetup(current, catalog), motor } : selectRocket(current, rocket, catalog),
+    )
     changeView({ zoom: 1 })
     close()
+  }
+  function removeImports(next: Catalog) {
+    if (!persistRemoval(next, () => saveSession(rec, view, next, false))) return false
+    saveCatalog(next)
+    if (!rec.started) {
+      const setup = availableSetup(rec.run.config, next)
+      if (setup !== rec.run.config) rec.reset(setup)
+    }
+    return true
   }
   const angleMode = !!rec.input.aim
   useEffect(() => {
@@ -176,7 +181,11 @@ export default function App() {
         target.matches('input[type=number],textarea,[contenteditable]')
       )
         return
-      if (target instanceof HTMLElement && target.matches('input,select') && e.code.startsWith('Arrow'))
+      if (
+        target instanceof HTMLElement &&
+        target.matches('input:not([type=checkbox]),select') &&
+        e.code.startsWith('Arrow')
+      )
         return
       if (
         e.code === 'Space' &&
@@ -358,8 +367,10 @@ export default function App() {
           close={close}
           catalog={catalog}
           save={saveCatalog}
+          remove={removeImports}
           use={select}
-          current={rec.run.config.rocket}
+          current={rec.run.config}
+          started={rec.started}
           importMode={panel === 'import'}
         />
       )}

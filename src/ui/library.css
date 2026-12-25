@@ -1,0 +1,65 @@
+.libraryHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.libraryHeading h3,
+.libraryExamples {
+  font-size: 14px;
+  letter-spacing: -0.1px;
+}
+.libraryExamples {
+  margin: 20px 0 10px;
+}
+.libraryClear {
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--warning, #b2331a);
+}
+.libraryClear svg {
+  width: 16px;
+  height: 16px;
+}
+.libraryClear:hover,
+.libraryItem .libraryRemove:hover:not(:disabled) {
+  background-color: var(--selected);
+  color: var(--warning, #b2331a);
+}
+.libraryItem .librarySource {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--secondary);
+  font-weight: 600;
+}
+.libraryItem small,
+.libraryConfirm,
+.dialogContent .success {
+  overflow-wrap: anywhere;
+}
+.libraryConfirm {
+  color: var(--label);
+  line-height: 1.55;
+}
+.libraryConfirm p + p {
+  margin-top: 8px;
+}
+.libraryActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+.libraryActions .primary {
+  color: white;
+  background: #bb3824;
+}
+.libraryActions .primary:hover {
+  background: #9d2c1b;
+}

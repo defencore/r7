@@ -50,6 +50,15 @@ function tabulate(motor: Motor) {
     return sums[i] + (t - t0) * (f0 + (slope * (t - t0)) / 2)
   }
 
+  function sampled(values: number[], t: number) {
+    if (t <= motor.curve[0][0]) return values[0]
+    if (t >= legacyBurnTime) return values[values.length - 1]
+    const index = segment(t)
+    const i = index - (curve.length - motor.curve.length)
+    const fraction = (t - curve[index][0]) / (curve[index + 1][0] - curve[index][0])
+    return values[i] + (values[i + 1] - values[i]) * fraction
+  }
+
   return {
     burnTime,
     legacyBurnTime,
@@ -59,7 +68,11 @@ function tabulate(motor: Motor) {
     peakTime,
     thrustAt,
     impulse,
-    massAt: (i: number) => motor.mass - motor.propellant * (totalImpulse > 0 ? i / totalImpulse : 0),
+    massAt: (i: number, time?: number) =>
+      motor.massSamples && time !== undefined
+        ? sampled(motor.massSamples, time)
+        : motor.mass - motor.propellant * (totalImpulse > 0 ? i / totalImpulse : 0),
+    centerAt: (time: number) => (motor.cgSamples ? sampled(motor.cgSamples, time) : motor.length / 2),
   }
 }
 

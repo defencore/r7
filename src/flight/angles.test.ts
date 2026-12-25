@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DT } from '../physics/index.ts'
+import { angleReadings } from '../physics/angles.ts'
 import { flightCsv } from '../physics/csv.ts'
-import { bearing, bodyAxes, cross, dot, norm, sub } from '../physics/vector.ts'
+import { add, bearing, bodyAxes, cross, dot, norm, scale, sub } from '../physics/vector.ts'
 import { defaultView } from '../scene/camera.ts'
 import type { Vec } from '../types.ts'
 import { resume, sessionData } from './cache.ts'
 import { defaults } from './models.ts'
-import { Recorder } from './recorder.ts'
+import { createRecording, Recorder } from './recorder.ts'
 
 function manual() {
   return new Recorder({
@@ -54,6 +55,46 @@ test('manual control starts with direct fin commands', () => {
   assert.equal(rec.frame.aim, undefined)
 })
 
+test('Hold here requests zero deflection at capture in crosswind and v12 replays retain drift', () => {
+  const cfg = { ...manual().run.config, azimuth: 0, elevation: 0, windAzimuth: 90, windSpeed: 5 }
+  for (const legacy of [false, true]) {
+    const rec = new Recorder(cfg)
+    if (legacy) rec.run = createRecording(cfg, [], 12)
+    rec.setAngleMode(true)
+    checkCapture(rec)
+    rec.toggle()
+    rec.tick(DT)
+    const { target } = rec.frame.servo!
+    near(target.pitch, 0)
+    near(target.roll, 0)
+    if (legacy) assert.ok(target.yaw > 0.4)
+    else {
+      near(target.yaw, 0)
+      near(rec.frame.maxFinLoad, 0)
+    }
+    assert.deepEqual(reload(rec).run.frames, rec.run.frames)
+  }
+})
+
+test('a held target along the airflow still corrects nose error without adding airspeed', () => {
+  const angle = (10 * Math.PI) / 180
+  const cfg = { ...manual().run.config, azimuth: 0, elevation: 0, windAzimuth: 270 }
+  cfg.windSpeed = cfg.airSpeed * Math.tan(angle)
+  const rec = new Recorder(cfg)
+  rec.setAngleMode(true)
+  rec.setAngleStep(600)
+  rec.nudge('yaw', 1)
+  const relative = sub(rec.frame.velocity, scale(bearing(cfg.windAzimuth), cfg.windSpeed))
+  near(degrees(relative, rec.angleTarget!.direction), 0)
+  near(degrees(rec.frame.direction, rec.angleTarget!.direction), 10)
+  rec.toggle()
+  rec.tick(DT)
+  near(rec.frame.servo!.target.yaw, 4 * Math.sin(angle))
+  assert.ok(rec.frame.yaw > 0)
+  const steered = add(relative, scale(rec.frame.steeringForce!, DT / rec.frame.loadMass))
+  near(norm(steered), norm(relative))
+})
+
 test('sixty 1′ pitch-up requests accumulate to 1° without moving the rocket on key press', () => {
   const rec = manual()
   const { azimuth, elevation } = rec.run.config
@@ -94,7 +135,8 @@ test('yaw follows the banked right axis and hold captures the current airborne a
   near(dot(right, yawAxis), Math.sin(Math.PI / 180))
   near(dot(right, pitchAxis), 0)
   rec.nudge('roll', -1)
-  near(rec.angleTarget!.bank, bank - 1)
+  // The target wraps at ±180°, while the recorded bank counts complete turns.
+  near(rec.angleTarget!.bank, angleReadings({ direction, bank: bank - 1 }).roll)
   near(degrees(right, rec.angleTarget!.direction), 0)
   assert.equal(rec.frame.bank, bank)
   rec.tick(0.05)

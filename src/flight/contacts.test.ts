@@ -66,6 +66,18 @@ test('balloon contact uses the 3D envelope and basket across sample boundaries',
   assert.ok(touchesBalloon(config.rocket, moving, body, { ...body, time: 0.01 }))
 })
 
+test('the balloon sweep stops at touchdown even when the recorder tick ends later', () => {
+  const moving = { ...target, altitude: 10, east: -2, speed: 200, bearing: 90 }
+  const direction = { x: 0, y: 0, z: 1 }
+  const prev = { direction, time: 0, position: { x: 0, y: 0.05, z: 0 } }
+  const end = { direction, time: 0.01, position: { x: 0, y: 0, z: 0 } }
+  const landed = { ...end, contactTime: 0.002 }
+
+  assert.ok(touchesBalloon(config.rocket, moving, prev, end))
+  assert.ok(!touchesBalloon(config.rocket, moving, prev, landed))
+  assert.ok(touchesBalloon(config.rocket, { ...moving, east: -1.25 }, prev, landed))
+})
+
 test('contact starts at the nose and is independent of camera and playback rate', () => {
   const other = { ...target, id: 'second', altitude: 40 }
   const play = (rate: number, targets = [target, other]) => {

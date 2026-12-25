@@ -341,7 +341,7 @@ nav button[aria-current]::after {
   filter: drop-shadow(1px 3px 1.5px #17213b22);
 }
 .modelCard span:nth-child(2),
-.libraryItem button span:last-of-type {
+.librarySelect span:last-of-type {
   flex: 1;
   min-width: 0;
 }
@@ -373,7 +373,7 @@ nav button[aria-current]::after {
   background: #8090a1;
 }
 .modelCard svg,
-.libraryItem button > svg {
+.librarySelect > svg {
   color: var(--muted);
   width: 18px;
 }
@@ -1147,7 +1147,7 @@ h2 svg {
   background: var(--hover);
   border-color: #bac5d3;
 }
-.libraryItem button {
+.librarySelect {
   min-width: 0;
   text-align: left;
   gap: 13px;
@@ -1632,14 +1632,14 @@ td:first-child {
     gap: 13px;
     font-size: 12px;
   }
-  .libraryItem button {
+  .librarySelect {
     gap: 9px;
     padding: 9px;
   }
   .libraryItem small {
     font-size: 11px;
   }
-  .libraryItem button > svg {
+  .librarySelect > svg {
     display: none;
   }
   .libraryItem .thumb {

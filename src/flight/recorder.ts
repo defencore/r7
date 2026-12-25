@@ -1,4 +1,5 @@
-import { mix } from '../physics/fins.ts'
+import { recordEvents, type FlightEvent } from './events.ts'
+import { mixControls } from '../physics/routing.ts'
 import { CURRENT_PHYSICS, DT, initialFrame, step, type PhysicsVersion } from '../physics/index.ts'
 import { defaultServo, moveFins } from '../physics/servo.ts'
 import { airframe } from '../physics/airframe.ts'
@@ -23,7 +24,7 @@ export interface Recording {
   id: number
   frames: Frame[]
   inputs: (Input & { index: number })[]
-  events: { time: number; label: string }[]
+  events: FlightEvent[]
 }
 
 export function createRecording(
@@ -35,6 +36,8 @@ export function createRecording(
   // Old recordings always moved the fins instantly, even when reopened
   // alongside a newer setup with a different servo selection.
   if (physicsVersion < 5) config = { ...config, servo: { ...defaultServo, model: 'instant' } }
+  // A missing map on a saved flight denotes the original root-relative pivots.
+  if (!id && !config.hingePercent) config = { ...config, hingePercent: {} }
   // Apply the current limit to setups, keeping recorded paths intact during replay.
   if (!id && targets.some((target) => target.speed > maxBalloonSpeed)) {
     targets = targets.map((target) =>
@@ -67,7 +70,7 @@ export function appendFrame(run: Recording, input: Input) {
   }
   if (frame.time >= 600 && !frame.landed) frame.events.push('10-minute simulation limit')
   run.frames.push(frame)
-  for (const label of frame.events) run.events.push({ time: frame.time, label })
+  recordEvents(run.events, previous, frame, run.physicsVersion)
   return frame
 }
 
@@ -91,6 +94,7 @@ export class Recorder {
   rate = 1
   input = emptyInput()
   angleStep = 60
+  private guidePreview?: ReturnType<typeof moveFins>
   private remainder = 0
   private serial = 0
   private peakFrames?: Frame[]
@@ -106,8 +110,9 @@ export class Recorder {
   }
   get controls() {
     if (this.reviewing || this.complete) return this.frame
-    if (!this.started && this.run.config.servo.model === 'instant') return mix(this.input)
-    return { ...this.frame, power: this.input.power }
+    if (!this.started && this.run.config.servo.model === 'instant')
+      return mixControls(this.run.config, this.input)
+    return { ...(this.guidePreview ?? this.frame), power: this.input.power }
   }
   get angleTarget() {
     return this.reviewing || this.complete ? this.frame.aim : this.input.aim
@@ -189,11 +194,33 @@ export class Recorder {
     return this.latest.landed || this.latest.time >= 600
   }
   private archive() {
+    this.guidePreview = undefined
     const current = this.run
     if (current.frames.length > 1) {
       this.saved = [current, ...this.saved.filter((s) => s !== current)].slice(0, 5)
     }
     this.pause()
+  }
+  // Aiming and moving a hinge leave the held keys and actuator travel intact.
+  // Keep the setup's identity, replacing only the configuration and initial pose.
+  configure(patch: Partial<Config>) {
+    const config = { ...this.run.config, ...patch }
+    if (
+      this.started ||
+      Object.keys(patch).some((k) => !['azimuth', 'elevation', 'hingePercent'].includes(k))
+    )
+      return this.reset(config)
+    this.run.config = config
+    if (patch.azimuth === undefined && patch.elevation === undefined) {
+      this.run.frames = [{ ...this.frame }]
+      return
+    }
+    const { pitch, yaw, roll, power, servo } = this.frame
+    const frame = initialFrame(config, this.run.physicsVersion)
+    Object.assign(frame, { pitch, yaw, roll, power })
+    if (servo) frame.servo = servo
+    this.run.frames = [frame]
+    if (this.input.aim) this.holdCurrent()
   }
   reset(config = this.run.config, targets = this.run.targets) {
     // Setup changes shallow-copy the current config. Keep an explicitly
@@ -229,6 +256,7 @@ export class Recorder {
     if (this.playing) return this.pause()
     if (!this.started) {
       this.remainder = 0
+      this.guidePreview = undefined
       this.run.id = ++this.serial
       this.run.frames[0].power = this.input.power
     }
@@ -240,33 +268,31 @@ export class Recorder {
     this.release()
     this.remainder = 0
   }
-  // A free or air launch can preview manual deflection before ignition.
   // Run the actuator only, at real time, without advancing the flight clock.
   private previewFins(seconds: number) {
     const { config, frames } = this.run
-    const start = frames[0]
-    if (
-      config.control !== 'manual' ||
-      start.onGuide ||
-      config.servo.model === 'instant' ||
-      !config.finIds.length
-    )
+    if (config.control !== 'manual' || config.servo.model === 'instant' || !config.finIds.length)
       return false
-    const request = mix(this.input)
+    const frame = frames[0]
+    const start = this.guidePreview ?? frame
+    const request = mixControls(config, this.input)
     // A settled preview needs no new frame even when a key remains down.
     // Keep the same frame so the projected flight stays cached as well.
     const differs = ({ pitch, yaw, roll }: FinAxes) =>
       pitch !== request.pitch || yaw !== request.yaw || roll !== request.roll
     if (!differs(start) && !start.servo?.pending?.some(differs)) return false
     this.remainder += seconds
+    if (this.remainder < DT - 1e-10) return false
     const geometry = airframe(config)
-    let current = start
+    let current: ReturnType<typeof moveFins> = start
     while (this.remainder >= DT - 1e-10) {
       this.remainder = Math.max(0, this.remainder - DT)
-      const motion = moveFins(config, geometry, current, request, DT)
-      current = { ...start, ...motion }
+      current = moveFins(config, geometry, { ...current, finReference: frame.finReference }, request, DT)
     }
-    frames[0] = current
+    // On a guide the flight always starts centered. Never feed test motion
+    // or a delayed preview command into the recording or its forecast.
+    if (frame.onGuide) this.guidePreview = current
+    else frames[0] = { ...frame, ...current }
     return current.pitch !== start.pitch || current.yaw !== start.yaw || current.roll !== start.roll
   }
   tick(seconds: number) {

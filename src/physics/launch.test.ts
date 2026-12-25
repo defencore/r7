@@ -4,6 +4,7 @@ import { defaults } from '../flight/models.ts'
 import { emptyInput, Recorder } from '../flight/recorder.ts'
 import { density, G } from './airframe.ts'
 import { initialFrame, step } from './index.ts'
+import { groundClearance } from './ground.ts'
 import { platformHeight } from './platform.ts'
 import { dot, norm, sub } from './vector.ts'
 
@@ -18,8 +19,9 @@ test('horizontal launches leave the raised platform or air release and stop only
     rec.toggle()
     rec.tick(3)
     assert.ok(rec.frame.landed && rec.frame.position.x > 0 && rec.frame.velocity.y < 0)
-    assert.equal(rec.frame.position.y, 0)
-    assert.deepEqual(rec.frame.events, ['Touchdown'])
+    assert.ok(Math.abs(groundClearance(config, rec.frame)) < 1e-9)
+    assert.ok(rec.frame.position.y >= 0)
+    assert.equal(rec.frame.events.at(-1), 'Touchdown')
     assert.equal(rec.frame.main, false)
     const open = new Recorder({ ...config, ground: false })
     open.toggle()
@@ -55,6 +57,9 @@ test('a guide measures travel from its elevated base and arrests a rollback ther
     assert.equal(weak.frame.speed, 0)
     assert.deepEqual(weak.frame.position, start.position)
     assert.ok(weak.run.events.some((e) => e.label === 'Guide rollback'))
+    assert.equal(weak.frame.phase, 'Guide rollback')
+    assert.ok(!weak.run.events.some((e) => e.label === 'No liftoff'))
+    assert.ok(weak.run.events.some((e) => e.label === 'Liftoff'))
     assert.ok(weak.run.frames.every((f) => f.position.y >= start.position.y))
   }
 })

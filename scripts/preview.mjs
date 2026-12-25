@@ -1,4 +1,5 @@
 import { chromium } from 'playwright-core'
+import { strToU8, zipSync } from 'fflate'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -332,7 +333,21 @@ try {
   await ground.click()
   await btn('Launch').click()
   await check('Touchdown')
-  assert.equal(await telemetry.locator('.statValue').first().textContent(), '0.0 m')
+  // The nose reaches the field before the tail in this shallow descent.
+  assert.equal(await telemetry.locator('.statValue').first().textContent(), '0.1 m')
+  assert.match(await page.locator('.attitudeCue').getAttribute('aria-label'), /vertical speed -[1-9]/)
+  const contactClock = await page.locator('.touchdown span').first().innerText()
+  assert.ok((await page.locator('.transport time').innerText()).endsWith(contactClock))
+  await btn('Flight log').click()
+  const stampedEvents = page.locator('.events button')
+  assert.match(await stampedEvents.nth(0).innerText(), /00:00\.00\s*Ignition/)
+  assert.match(await stampedEvents.nth(1).innerText(), /00:00\.00\s*Air release/)
+  const contactEvent = stampedEvents.filter({ hasText: 'Touchdown' })
+  assert.equal(await contactEvent.locator('time').innerText(), contactClock)
+  await stampedEvents.first().click()
+  await contactEvent.click()
+  assert.match(await page.locator('.logCursor b').innerText(), /Landed/)
+  await btn('Close').click()
   await btn('Settings').click()
   await btn('Restore defaults').click()
   console.log('Launch controls, air release speed, ground surface and negative altitude OK')
@@ -412,10 +427,72 @@ try {
   await select('Control', 'manual')
   assert.equal(await label('Servo model').inputValue(), 'rate')
   assert.equal(await label('Servo speed').inputValue(), '180')
+  assert.equal(await label('Stall torque').inputValue(), '1.000')
+  await setNumber('Stall torque', 0.8)
   assert.equal(await label('Command delay').count(), 0)
   await select('Servo model', 'instant')
+  assert.equal(await label('Stall torque').count(), 0)
   assert.equal(await label('Servo speed').count(), 0)
   assert.equal(await label('Command delay').count(), 0)
+  const liveLoads = btn('Live fin loads')
+  const liveAxes = liveLoads.locator('.finAxis')
+  for (const [axis, pair] of ['ws', 'ad', 'qe'].entries()) {
+    for (const [direction, key] of [...pair].entries()) {
+      await page.keyboard.down(key)
+      const values = ['0%', '0%', '0%']
+      values[axis] = direction ? '+100%' : '-100%'
+      assert.deepEqual(await liveAxes.locator('b').allTextContents(), values, key)
+      await page.keyboard.up(key)
+      assert.deepEqual(await liveAxes.locator('b').allTextContents(), ['0%', '0%', '0%'])
+    }
+  }
+  await btn('Split controls').click()
+  assert.equal(await label('Routing · Tail fins').inputValue(), 'pairs')
+  const yawPair = 'Pair 1 + 3 · Tail fins'
+  assert.equal(await label(yawPair).inputValue(), 'yaw')
+  assert.equal(await label('Pair 2 + 4 · Tail fins').inputValue(), 'pitch')
+  assert.equal(await btn('Pitch · Trim fins').getAttribute('aria-pressed'), 'false')
+  assert.equal(await btn('Yaw · Trim fins').getAttribute('aria-pressed'), 'false')
+  assert.equal(await btn('Roll · Trim fins').getAttribute('aria-pressed'), 'true')
+  await liveLoads.click()
+  const previewAngles = (set) =>
+    page.locator(`.finDetails td[title^="${set} · "] > small:first-child`).allTextContents()
+  await press('5')
+  await page.keyboard.down('d')
+  await page.keyboard.down('e')
+  assert.deepEqual(await liveAxes.locator('b').allTextContents(), ['0%', '+50%', '+50%'])
+  assert.deepEqual(await previewAngles('Tail fins'), ['+10.0°', '0.0°', '-10.0°', '0.0°'])
+  assert.deepEqual(await previewAngles('Trim fins'), Array(4).fill('+10.0°'))
+  await page.locator('.finPresets').evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await shot('split-controls')
+  await page.keyboard.up('d')
+  await page.keyboard.up('e')
+  await page.keyboard.down('s')
+  assert.deepEqual(await previewAngles('Tail fins'), ['0.0°', '+10.0°', '0.0°', '-10.0°'])
+  assert.deepEqual(await previewAngles('Trim fins'), Array(4).fill('0.0°'))
+  await page.keyboard.up('s')
+  await select(yawPair, '-yaw')
+  await page.keyboard.down('d')
+  assert.deepEqual(await previewAngles('Tail fins'), ['-10.0°', '0.0°', '+10.0°', '0.0°'])
+  await page.keyboard.up('d')
+  await select(yawPair, 'off')
+  await btn('Yaw · Trim fins').click()
+  await btn('Roll · Trim fins').click()
+  await page.keyboard.down('d')
+  assert.deepEqual(await previewAngles('Tail fins'), Array(4).fill('0.0°'))
+  assert.deepEqual(
+    (await previewAngles('Trim fins')).map((s) => Math.abs(parseFloat(s))),
+    [10, 0, 10, 0],
+  )
+  await page.keyboard.up('d')
+  await page.keyboard.down('e')
+  assert.deepEqual(await previewAngles('Trim fins'), Array(4).fill('0.0°'))
+  await page.keyboard.up('e')
+  await liveLoads.click()
+  await btn('Reset controls').click()
+  assert.equal(await label('Routing · Tail fins').inputValue(), 'auto')
+  assert.equal(await btn('Yaw · Trim fins').getAttribute('aria-pressed'), 'true')
+  await press('0')
   await select('Control', 'waypoints')
   await select('Servo model', 'delay')
   await label('Servo speed').fill('240')
@@ -425,6 +502,7 @@ try {
   const checkServoSettings = async () => {
     assert.equal(await label('Servo model').inputValue(), 'delay')
     assert.equal(await label('Servo speed').inputValue(), '240')
+    assert.equal(await label('Stall torque').inputValue(), '0.800')
     assert.equal(await label('Command delay').inputValue(), '30')
   }
   await select('Control', 'manual')
@@ -438,31 +516,61 @@ try {
   ])
   await servoSettings.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await shot('servo-settings')
+  const tailHinge = 'Hinge position · Tail fins'
+  const trimHinge = 'Hinge position · Trim fins'
+  assert.equal(await label(tailHinge).inputValue(), '47')
+  await setNumber(tailHinge, 0)
+  await setNumber(trimHinge, 100)
+  assert.equal(await label(tailHinge + ' slider').inputValue(), '0')
+  assert.equal(await label(trimHinge + ' slider').inputValue(), '100')
+  await label(tailHinge).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await label(tailHinge + ' slider').click()
+  const pivot = await label(tailHinge).inputValue()
+  assert.ok(Number(pivot) > 0 && Number(pivot) < 100)
+  await press('ArrowLeft')
+  assert.equal(await label('Azimuth').inputValue(), '89')
+  assert.equal(await label(tailHinge).inputValue(), pivot)
+  await press('ArrowRight')
   const manualSteering = label('Manual steering')
   const manualMode = () => manualSteering.evaluate((el) => el.selectedOptions[0].textContent)
   await press('5')
   assert.equal(await manualMode(), 'Fins ±10°')
   await page.keyboard.down('d')
   assert.equal(await btn('Yaw right').getAttribute('aria-pressed'), 'true')
-  const liveLoads = btn('Live fin loads')
-  const liveAxes = liveLoads.locator('.finAxis')
   assert.equal(await liveLoads.getAttribute('aria-expanded'), 'false')
-  assert.deepEqual(await liveAxes.locator('b').allTextContents(), ['0%', '0%', '0%'])
-  assert.match(await liveAxes.nth(1).getAttribute('title'), /Applied 0% · Target \+50%/)
+  await liveAxes.nth(1).getByText('+50%', { exact: true }).waitFor()
+  assert.deepEqual(await liveAxes.locator('b').allTextContents(), ['0%', '+50%', '0%'])
+  assert.match(await liveAxes.nth(1).getAttribute('title'), /Applied \+50% · Target \+50%/)
   await shot('manual')
+  await press('ArrowDown')
+  assert.equal(await label('Launch angle').inputValue(), '81')
+  await press('ArrowUp')
+  assert.equal(await label('Launch angle').inputValue(), '82')
+  await setNumber(tailHinge, 22)
+  assert.equal(await btn('Yaw right').getAttribute('aria-pressed'), 'true')
+  assert.equal(await liveAxes.nth(1).locator('b').innerText(), '+50%')
+  await shot('hinges')
   await page.keyboard.up('d')
+  await liveAxes.nth(1).getByText('0%', { exact: true }).waitFor()
   await select('Playback speed', '0.5')
   await btn('Launch').click()
   await page.waitForTimeout(650)
   await page.keyboard.down('e')
   await page.waitForTimeout(620)
+  assert.match(await page.locator('.rollRate').innerText(), /^Rate \+\d+(?:\.\d)?°\/s$/)
   await page.keyboard.up('e')
-  await page.keyboard.down('w')
+  assert.ok(await label(tailHinge).isDisabled())
+  assert.ok(await label('Routing · Tail fins').isDisabled())
+  await page.keyboard.down('ArrowUp')
+  assert.equal(await btn('Pitch up').getAttribute('aria-pressed'), 'true')
   await page.waitForTimeout(180)
-  await page.keyboard.up('w')
-  await page.keyboard.down('a')
+  await page.keyboard.up('ArrowUp')
+  await page.keyboard.down('ArrowLeft')
+  assert.equal(await btn('Yaw left').getAttribute('aria-pressed'), 'true')
   await page.waitForTimeout(180)
-  await page.keyboard.up('a')
+  await page.keyboard.up('ArrowLeft')
+  assert.equal(await label('Launch angle').inputValue(), '82')
+  assert.equal(await label('Azimuth').inputValue(), '90')
   await press('0')
   assert.equal(await manualMode(), 'Fins ±20°')
   await btn('Pause simulation').click()
@@ -524,12 +632,15 @@ try {
   assert.ok(inertia[0] > 0 && inertia[4] > 0 && inertia[8] > 0)
   assert.deepEqual([inertia[1], inertia[2], inertia[5]], [inertia[3], inertia[6], inertia[7]])
   const flightConditions = page.getByRole('table', { name: 'Motor and flight conditions' })
+  assert.match(await flightConditions.innerText(), /Physics v18/)
+  assert.match(await flightConditions.innerText(), /Center of mass altitude/)
   const heights = await flightConditions.getByRole('row', { name: /Altitude at/ }).innerText()
   assert.match(heights, /-?\d+\.\d{2} m relative to field · -?\d+\.\d{2} m ASL/)
   const recordedServo = page.getByRole('group', { name: 'Recorded servo settings' })
   assert.deepEqual(await recordedServo.locator('b').allTextContents(), [
     'Rate + delay',
     '240 °/s',
+    '0.8 N·m',
     '30 ms',
   ])
   const servoResponse = page.getByRole('table', { name: 'Servo response' })
@@ -582,6 +693,7 @@ try {
     await page.locator('dialog .dialogContent').evaluate((el) => el.scrollWidth <= el.clientWidth),
   )
   await btn('Component loads').click()
+  await check('Local g')
   await check('Tail fins')
   const partPeak = page.locator('.componentPeak').first()
   await partPeak.click()
@@ -608,6 +720,11 @@ try {
   const finTime = await dialog.getByRole('slider').getAttribute('aria-valuenow')
   const highFin = dialog.locator('.finTable .mostLoaded td:nth-child(3)').first()
   assert.equal(Math.abs(parseFloat(await highFin.innerText())), maxFin)
+  const hingeRow = dialog.locator('.finTable .mostLoaded').first()
+  const hingeText = await hingeRow.locator('.hingeMoment').innerText()
+  const loadText = await hingeRow.locator('.servoLoad').innerText()
+  assert.ok(Math.abs(parseFloat(hingeText)) > 0 && hingeText.endsWith(' N·m'))
+  assert.ok(loadText.endsWith('%'))
   await shot('fin-loads')
   await dialog.locator('.finPeak').first().click()
   await btn('Lateral g').click()
@@ -617,6 +734,7 @@ try {
   await btn('Jump to peak').click()
   await page.setViewportSize({ width: 360, height: 780 })
   await page.waitForTimeout(220)
+  await highFin.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await shot('fin-mobile')
   assert.ok(await dialog.locator('.dialogContent').evaluate((el) => el.scrollWidth <= el.clientWidth))
   await page.setViewportSize({ width: 1360, height: 850 })
@@ -636,6 +754,21 @@ try {
     'rotation_speed_deg_s',
     'roll_rate_deg_s',
     'roll_accel_deg_s2',
+    'physics_version',
+    'simulate_fin_loss',
+    'contact_time_s',
+    'crossflow_x_N',
+    'crossflow_y_N',
+    'crossflow_z_N',
+    'center_of_mass_altitude_m',
+    'Tail fins 1 root moment [N·m]',
+    'Tail fins 1 root limit [N·m]',
+    'servo_stall_torque_N_m',
+    'Tail fins 1 hinge position [%]',
+    'Tail fins 1 hinge moment [N·m]',
+    'Tail fins 1 servo demand [%]',
+    'Tail fins 1 wake pressure ratio',
+    'Tail fins 1 wake angle [deg]',
   ]) {
     assert.ok(header.includes('"' + field + '"'), 'Missing CSV field ' + field)
   }
@@ -655,6 +788,12 @@ try {
   assert.equal(await finPeaks.count(), 2)
   assert.equal(parseFloat(await finPeaks.first().textContent()), maxFin)
   await page.locator('.finDetails .mostLoaded').first().waitFor()
+  assert.ok(
+    (await page.locator('.finDetails .hingeMoment').allTextContents()).includes(
+      hingeText.replace(' N·m', ''),
+    ),
+  )
+  assert.ok((await page.locator('.finDetails .servoLoad').allTextContents()).includes(loadText))
   await shot('live-loads')
   await btn('Full view').click()
   await btn('Exit full view').waitFor()
@@ -674,6 +813,10 @@ try {
     await page.waitForTimeout(180)
     await checkTelemetryLayout()
     await shot('live-' + width)
+    assert.ok(
+      await page.locator('.finDetails').evaluate((el) => el.scrollWidth <= el.clientWidth),
+      'Hinge readings overflow at ' + width,
+    )
     const controls = await page.locator('.finConsole').boundingBox()
     const dial = await page.locator('.attitudeCue').boundingBox()
     const deploy = (await page.locator('.deploy').isVisible())
@@ -964,8 +1107,14 @@ try {
   await btn('Reset flight').click()
   await select('Camera', 'Follow')
   await btn('Import files').click()
+  const libraryItems = page.locator('.libraryItem')
+  const imports = page.locator('.libraryImports .libraryItem')
+  const modelName = page.locator('.modelCard b')
+  await btn('Rockets (3)').waitFor()
+  const bundledRockets = await libraryItems.allInnerTexts()
   for (const file of ['astra-x1.ork', 'kestrel.ork', 'nimbus-xl.ork']) await checkDownload(file)
   await page.getByRole('button', { name: /^Motors \(/ }).click()
+  const bundledMotors = await libraryItems.allInnerTexts()
   await checkDownload('motors.eng')
   console.log('Example downloads OK')
   await label('Rocket and motor files').setInputFiles([
@@ -974,8 +1123,8 @@ try {
   ])
   await check('Rockets (4)')
   await shot('import')
-  await page.locator('.libraryItem button').last().click()
-  assert.ok((await page.locator('.modelCard').innerText()).includes('Kestrel'))
+  await imports.locator('button:first-child').click()
+  assert.equal(await modelName.innerText(), 'Kestrel')
   await btn('Import files').click()
   await label('Rocket and motor files').setInputFiles({
     name: 'bad.ork',
@@ -983,8 +1132,104 @@ try {
     buffer: Buffer.from('invalid'),
   })
   await page.getByRole('alert').waitFor()
+  // The newer copy has the same name as both the selected rocket and a bundled example.
+  await label('Rocket and motor files').setInputFiles([
+    'public/examples/kestrel.ork',
+    'public/examples/nimbus-xl.ork',
+  ])
+  await check('Rockets (6)')
+  const copies = imports.filter({ hasText: 'Kestrel' })
+  const removeNewest = copies.first().getByRole('button', { name: /^Remove / })
+  assert.deepEqual(await copies.locator('.librarySource').allTextContents(), [
+    'Import 2 · kestrel.ork',
+    'Import 1 · kestrel.ork',
+  ])
+  await page.setViewportSize({ width: 360, height: 780 })
+  await shot('library-mobile')
+  assert.ok(await dialog.locator('.dialogContent').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  assert.ok(await removeNewest.isVisible())
+  await removeNewest.click()
+  await shot('library-confirm')
+  await btn('Cancel').click()
+  assert.equal(await copies.count(), 2)
+  await page.setViewportSize({ width: 1360, height: 850 })
+  await removeNewest.click()
+  await btn('Remove').click()
+  await check('Rockets (5)')
+  assert.equal(await copies.count(), 1)
   await btn('Close').click()
-  console.log('Import OK')
+  await page.reload()
+  assert.equal(await modelName.innerText(), 'Kestrel')
+  await btn('Library').click()
+  await btn('Rockets (5)').waitFor()
+  assert.equal(await copies.count(), 1)
+  await btn('Motors (6)').click()
+  assert.equal(await imports.getByRole('button', { name: /^Remove / }).count(), 3)
+  await btn('Clear imported motors').click()
+  await btn('Clear all').click()
+  await check('Motors (3)')
+  assert.deepEqual(await libraryItems.allInnerTexts(), bundledMotors)
+  await btn('Rockets (5)').click()
+  assert.equal(await copies.count(), 1)
+  assert.equal(await modelName.innerText(), 'Kestrel')
+  await btn('Clear imported rockets').click()
+  await btn('Clear all').click()
+  await check('Rockets (3)')
+  assert.deepEqual(await libraryItems.allInnerTexts(), bundledRockets)
+  await btn('Close').click()
+  assert.equal(await modelName.innerText(), 'Astra X1')
+  await page.reload()
+  assert.equal(await modelName.innerText(), 'Astra X1')
+  await btn('Library').click()
+  for (const [tab, bundled] of [
+    ['Rockets', bundledRockets],
+    ['Motors', bundledMotors],
+  ]) {
+    await btn(tab + ' (3)').click()
+    assert.deepEqual(await libraryItems.allInnerTexts(), bundled)
+    assert.equal(await libraryItems.getByRole('button', { name: /^Remove / }).count(), 0)
+    assert.equal(await btn('Clear imported ' + tab.toLowerCase()).count(), 0)
+  }
+  await btn('Close').click()
+  console.log('Import, duplicate removal, per-tab clearing and setup fallback OK')
+  // Remove both parts while viewing a flight. Its original setup must survive
+  // reload for replay without becoming selectable again in the library.
+  await btn('Import files').click()
+  await label('Rocket and motor files').setInputFiles([
+    'public/examples/kestrel.ork',
+    'public/examples/motors.eng',
+  ])
+  await imports.locator('.librarySelect').click()
+  const recordedMotor = await label('Motor').inputValue()
+  await select('Playback speed', '0.5')
+  await btn('Launch').click()
+  await check('Powered')
+  await btn('Pause simulation').click()
+  const recordedTime = await label('Flight timeline').inputValue()
+  await btn('Library').click()
+  await btn('Clear imported rockets').click()
+  await btn('Clear all').click()
+  await btn('Motors (6)').click()
+  await btn('Clear imported motors').click()
+  await btn('Clear all').click()
+  await btn('Close').click()
+  await page.reload()
+  await check('Paused')
+  assert.equal(await modelName.innerText(), 'Kestrel')
+  assert.equal(await label('Motor').inputValue(), recordedMotor)
+  assert.equal(await label('Flight timeline').inputValue(), recordedTime)
+  await btn('Reset flight').click()
+  assert.equal(await modelName.innerText(), 'Astra X1')
+  await page.reload()
+  await btn('Flight log').click()
+  assert.match(await label('Recorded flight').locator('option:checked').innerText(), /Kestrel/)
+  await btn('View in simulator').click()
+  assert.equal(await label('Motor').inputValue(), recordedMotor)
+  await btn('Library').click()
+  await btn('Rockets (3)').waitFor()
+  await btn('Motors (3)').waitFor()
+  await btn('Close').click()
+  console.log('Replay after removing an active rocket and motor OK')
   await btn('Settings').click()
   await btn('Restore defaults').click()
   // Align a distant balloon with a close-up airframe. Removing the balloon
@@ -1111,6 +1356,153 @@ try {
   await btn('Deploy main').click()
   await check('Main')
   await shot('mobile-chute')
+
+  // A bundled motor shares this designation. The archive's distinct curve must win.
+  await page.setViewportSize({ width: 1360, height: 850 })
+  await btn('Settings').click()
+  await btn('Restore defaults').click()
+  const demoFinSet = (chord, offset, count = 4) => `<freeformfinset>
+    <name>Demo fins</name><fincount>${count}</fincount>
+    <axialoffset method="bottom">${offset}</axialoffset>
+    <finpoints>
+      <point x="0" y="0"/><point x="0" y="0.04"/>
+      <point x="${chord}" y="0.04"/><point x="${chord}" y="0"/>
+    </finpoints>
+  </freeformfinset>`
+  const embedded = zipSync({
+    'rocket.ork': strToU8(`<openrocket><rocket><name>Embedded demo</name>
+      <subcomponents><stage><subcomponents><bodytube>
+        <length>0.5</length><radius>0.02</radius><overridemass>0.1</overridemass>
+        <motormount><motor>
+          <manufacturer>R7</manufacturer><designation>C6</designation><digest>abc123</digest>
+          <diameter>0.018</diameter><length>0.07</length>
+        </motor></motormount>
+        <subcomponents>${demoFinSet(0.1, -0.025)}${demoFinSet(0.025, 0)}</subcomponents>
+      </bodytube></subcomponents></stage></subcomponents>
+    </rocket></openrocket>`),
+    'thrustcurves/abc123.rse': strToU8(`<engine-database><engine-list>
+      <engine mfg="R7" code="C6" dia="18" len="70" initWt="24" propWt="12"
+              auto-calc-mass="0" auto-calc-cg="false">
+        <data><eng-data t="0" f="9" m="24" cg="35"/><eng-data t="1" f="0" m="12" cg="30"/></data>
+      </engine>
+    </engine-list></engine-database>`),
+  })
+  await btn('Import files').click()
+  await label('Rocket and motor files').setInputFiles({
+    name: 'embedded-demo.ork',
+    mimeType: 'application/zip',
+    buffer: Buffer.from(embedded),
+  })
+  await imports.locator('.librarySelect').filter({ hasText: 'Embedded demo' }).click()
+  const selectedMotor = label('Motor').locator('option:checked')
+  assert.equal(await selectedMotor.innerText(), 'R7 C6 · From .ork')
+  assert.deepEqual(await motorDetails.locator('summary b').allTextContents(), ['4.5 N·s', '9 N'])
+  const guidance = page.getByRole('button', { name: /Guidance/ })
+  if ((await guidance.getAttribute('aria-expanded')) === 'false') await guidance.click()
+  await select('Control', 'off')
+  const finLoss = page.getByRole('switch', { name: 'Simulate fin loss', exact: true })
+  assert.equal(await finLoss.isChecked(), true)
+  await finLoss.click()
+  await select('Control', 'manual')
+  assert.equal(await finLoss.isChecked(), false)
+  const frontSet = page.getByRole('checkbox', { name: /Demo fins \(1\)/ })
+  const trailingSet = page.getByRole('checkbox', { name: /Demo fins \(2\)/ })
+  const trailingNote = page.locator('.sidebar').getByText(/sits along the trailing edge/i)
+  const linked = page.getByRole('switch', { name: 'Model as trailing edge', exact: true })
+  assert.equal(await linked.count(), 0)
+  assert.equal(await frontSet.isChecked(), true)
+  assert.equal(await trailingSet.isChecked(), true)
+  const frontHinge = 'Hinge position · Demo fins (1)'
+  const rearHinge = 'Hinge position · Demo fins (2)'
+  await setNumber(frontHinge, 0)
+  await setNumber(rearHinge, 84)
+  await frontSet.uncheck()
+  assert.equal(await label(frontHinge).count(), 0)
+  assert.equal(await label(rearHinge).inputValue(), '84')
+  assert.equal(await trailingSet.isChecked(), true)
+  await trailingNote.waitFor()
+  assert.equal(await linked.isChecked(), true)
+  await linked.click()
+  assert.match(await trailingNote.innerText(), /independently/)
+  await page.reload()
+  assert.equal(await modelName.innerText(), 'Embedded demo')
+  assert.equal(await selectedMotor.innerText(), 'R7 C6 · From .ork')
+  assert.equal(await finLoss.isChecked(), false)
+  assert.equal(await frontSet.isChecked(), false)
+  assert.equal(await trailingSet.isChecked(), true)
+  assert.equal(await label(rearHinge).inputValue(), '84')
+  await frontSet.check()
+  assert.equal(await label(frontHinge).inputValue(), '0')
+  await frontSet.uncheck()
+  await trailingNote.waitFor()
+  assert.equal(await linked.isChecked(), false)
+  console.log('Embedded motor, fin loss setting and trailing edge selection persisted OK')
+
+  // A fixed set sharing the two control sets' name must have its own
+  // label, even though only the freeform sets appear in the checklist.
+  const mixed = zipSync({
+    'rocket.ork': strToU8(`<openrocket><rocket><name>Mixed panels</name>
+      <subcomponents><stage><subcomponents><bodytube>
+        <length>0.5</length><radius>0.02</radius><overridemass>0.1</overridemass>
+        <subcomponents>
+          ${demoFinSet(0.05, -0.3)}
+          <trapezoidfinset>
+            <name>Demo fins</name><fincount>4</fincount>
+            <axialoffset method="bottom">-0.025</axialoffset>
+            <rootchord>0.1</rootchord><tipchord>0.1</tipchord><height>0.04</height>
+          </trapezoidfinset>
+          ${demoFinSet(0.025, 0)}
+        </subcomponents>
+      </bodytube></subcomponents></stage></subcomponents>
+    </rocket></openrocket>`),
+  })
+  await btn('Import files').click()
+  await label('Rocket and motor files').setInputFiles({
+    name: 'mixed.ork',
+    mimeType: 'application/zip',
+    buffer: Buffer.from(mixed),
+  })
+  await imports.locator('.librarySelect').filter({ hasText: 'Mixed panels' }).click()
+  await select('Control', 'manual')
+  assert.equal(await label(frontHinge).inputValue(), '47')
+  assert.equal(await label(rearHinge).inputValue(), '47')
+  assert.equal(await frontSet.isChecked(), true)
+  assert.equal(await trailingSet.isChecked(), true)
+  assert.match(
+    await trailingNote.innerText(),
+    /Demo fins \(2\) sits along the trailing edge of Demo fins \(3\)/,
+  )
+  console.log('Mixed fixed and moving panels with duplicate names OK')
+
+  // A single pair has no hinge projection on one transverse axis. The
+  // same live/log readout applies after two opposite blades separate.
+  const pair = zipSync({
+    'rocket.ork': strToU8(`<openrocket><rocket><name>Pair demo</name>
+      <subcomponents><stage><subcomponents><bodytube>
+        <length>0.5</length><radius>0.02</radius><overridemass>0.1</overridemass>
+        <subcomponents>${demoFinSet(0.05, 0, 2)}</subcomponents>
+      </bodytube></subcomponents></stage></subcomponents>
+    </rocket></openrocket>`),
+  })
+  await btn('Import files').click()
+  await label('Rocket and motor files').setInputFiles({
+    name: 'pair.ork',
+    mimeType: 'application/zip',
+    buffer: Buffer.from(pair),
+  })
+  await imports.locator('.librarySelect').filter({ hasText: 'Pair demo' }).click()
+  await select('Control', 'manual')
+  assert.equal(await liveAxes.first().locator('b').innerText(), 'N/A')
+  assert.equal(await liveAxes.first().locator('.finTrack i').count(), 0)
+  assert.equal(await liveAxes.nth(1).locator('b').innerText(), '0%')
+  await select('Playback speed', '0.1')
+  await btn('Launch').click()
+  await btn('Flight log').click()
+  await btn('Flight data').click()
+  const pitchRow = servoResponse.locator('tbody tr').first()
+  assert.deepEqual(await pitchRow.locator('td').allTextContents(), ['Pitch', '0.00 %', 'N/A'])
+  assert.match(await pitchRow.locator('td').last().getAttribute('title'), /No attached fin/)
+  console.log('Unavailable axis in live telemetry and log OK')
   assert.deepEqual(failures, [])
   console.log('All browser checks passed')
 } catch (e) {

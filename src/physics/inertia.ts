@@ -1,6 +1,7 @@
 import type { Config, FinAxes, FinFlowMap, Fins, Part, Rocket } from '../types.ts'
 import { remainingBody } from './airflow.ts'
 import { finKey } from './fins.ts'
+import { motorProfile } from './motor.ts'
 
 // Integrate a uniform, thin fin in its own (aft, outward) coordinates. The
 // signed area divides both first and second moments, so winding is immaterial.
@@ -50,14 +51,14 @@ function outline(fin: Fins) {
 }
 
 export function finCenter(rocket: Rocket, fin: Fins) {
-  const { x, y } = outline(fin)
-  return { offset: fin.offset + x, radius: rocket.diameter / 2 + y }
+  const { x, y, varY } = outline(fin)
+  return { offset: fin.offset + x, radius: rocket.diameter / 2 + y, radialVariance: varY }
 }
 
 // Each component contributes its axial center, axial variance and mean
 // squared radius. Rotational symmetry assigns half of E[r²] to each transverse
 // axis, averaging the azimuth of sparse or asymmetric fin sets.
-function section(rocket: Rocket, part: Part, fin?: Fins) {
+export function partSection(rocket: Rocket, part: Part, fin?: Fins) {
   const r = rocket.diameter / 2
   const { offset, length } = part
   if (fin) {
@@ -82,7 +83,7 @@ function dryProperties(rocket: Rocket) {
   const fins = new Map(rocket.fins.map((fin) => [fin.id, fin]))
   const parts = rocket.parts
     .filter((part) => part.mass > 0)
-    .map((part) => ({ ...section(rocket, part, fins.get(part.id)), mass: part.mass }))
+    .map((part) => ({ ...partSection(rocket, part, fins.get(part.id)), mass: part.mass }))
   if (!parts.length) {
     parts.push({
       center: rocket.length / 2,
@@ -107,12 +108,21 @@ function dryProperties(rocket: Rocket) {
 
 const dryCache = new WeakMap<Rocket, ReturnType<typeof dryProperties>>()
 
+// Motor centers are measured from the motor's front in imported profiles.
+// Both inertia and attachment kinematics use the same station from the nose.
+export function motorCenter(rocket: Rocket, motor: Config['motor'], time: number) {
+  const aft = rocket.motorMountEnd ?? rocket.length
+  const fromAft = motor.cgSamples ? motor.length - motorProfile(motor).centerAt(time) : motor.length / 2
+  return aft - fromAft
+}
+
 // Center in meters aft from the nose, principal inertias in kg·m². Only
 // the aft motor cylinder changes mass during flight. The last transverse
 // term combines both parallel-axis shifts to the new common mass center.
 export function massProperties(
   { rocket, motor }: Config,
   mass: number,
+  time = 0,
 ): { center: number; inertia: FinAxes } {
   let dry = dryCache.get(rocket)
   if (!dry) {
@@ -121,7 +131,7 @@ export function massProperties(
   }
   const remaining = Math.max(0, mass - rocket.dryMass)
   const fraction = remaining / (rocket.dryMass + remaining || 1)
-  const separation = rocket.length - motor.length / 2 - dry.center
+  const separation = motorCenter(rocket, motor, time) - dry.center
   const center = dry.center + fraction * separation
   const motorRoll = (remaining * motor.diameter ** 2) / 8
   const roll = dry.roll + motorRoll
@@ -184,11 +194,12 @@ const bladeCache = new WeakMap<Rocket, ReturnType<typeof bladeMoments>>()
 
 // Pass the original configuration, interval mass and flow at the start of
 // the interval. Detached blades are absent from that mass already.
-export function massProperties3D(config: Config, mass: number, flow?: FinFlowMap) {
+export function massProperties3D(config: Config, mass: number, flow?: FinFlowMap, time = 0) {
   const body = remainingBody(config.rocket, flow)
   const { center, inertia } = massProperties(
     body === config.rocket ? config : { ...config, rocket: body },
     mass,
+    time,
   )
   let m = bladeCache.get(body)
   if (!m) {

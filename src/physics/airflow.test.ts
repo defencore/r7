@@ -60,12 +60,25 @@ test('separation weakens steering, adds drag, then clears below the recovery ang
   assert.equal(step(cfg, recovered, idle).events.length, 0)
 })
 
-test('flow uses local air motion and the actual servo position on active blades', () => {
+test('flow uses local air motion on all blades and actual servo position on active ones', () => {
   const cfg = release(30)
   const wind = { ...cfg, windAzimuth: 180, windSpeed: 25, finIds: cfg.finIds.slice(0, 1) }
   const blown = step(wind, initialFrame(wind), idle)
   assert.ok(finLoads(wind, blown)[0].stalled)
-  assert.equal(blown.events.filter((e) => e.endsWith(' stalled')).length, 2)
+  const tail = ['Tail fins · 1 stalled', 'Tail fins · 3 stalled']
+  assert.deepEqual(
+    blown.events.filter((e) => e.endsWith(' stalled')),
+    [...tail, 'Trim fins · 1 stalled', 'Trim fins · 3 stalled'],
+  )
+  const fixed = finLoads(wind, blown).filter((fin) => !fin.active && fin.stalled)
+  assert.equal(fixed.length, 2)
+  assert.ok(fixed.every((fin) => fin.angle === 0 && !fin.detached))
+  const legacy = step(wind, initialFrame(wind, 12), idle, 12)
+  assert.deepEqual(
+    legacy.events.filter((e) => e.endsWith(' stalled')),
+    tail,
+  )
+  assert.equal(legacy.crossflow, undefined)
   assert.equal(step(cfg, initialFrame(cfg), idle).finFlow, undefined)
   const rate = { ...cfg, servo: { ...cfg.servo, model: 'rate' as const } }
   const rec = new Recorder(rate)
@@ -91,13 +104,16 @@ test('bending overload removes just one blade and its mass after the loaded inte
   const after = step(cfg, failure, mixed)
   assert.ok(!finLoads(cfg, peakFrame)[0].detached)
   assert.ok(finLoads(cfg, peakFrame)[0].overload)
-  assert.ok(finLoads(cfg, failure)[0].normal > 0)
+  assert.ok(finLoads(cfg, failure)[0].normal < 0)
   assert.equal(finLoads(cfg, after)[0].overload, undefined)
   assert.deepEqual(
     failure.events.filter((e) => e.endsWith(' detached')),
     ['Tail fins · 1 detached'],
   )
-  assert.equal(after.events.length, 0)
+  assert.deepEqual(
+    after.events.filter((e) => e !== 'Apogee'),
+    [],
+  )
   const tail = cfg.rocket.fins[0]
   const bladeMass = cfg.rocket.parts.find((p) => p.id === tail.id)!.mass / tail.count
   assert.ok(Math.abs(intact.mass - failure.mass - bladeMass) < 1e-10)
@@ -114,6 +130,67 @@ test('bending overload removes just one blade and its mass after the loaded inte
   assert.ok(!finLoads(thin, step(thin, step(thin, initialFrame(thin), mixed), mixed))[0].detached)
   const fast = release(500)
   assert.equal(step(fast, initialFrame(fast), idle).finFlow, undefined)
+})
+
+test('imports lose fins by default and keep them only when loss is explicitly disabled', () => {
+  const base = release(450, 20)
+  base.finIds = base.finIds.slice(0, 1)
+  for (const cfg of [
+    { ...base, rocket: { ...base.rocket, importNumber: 1 } },
+    { ...base, motor: { ...base.motor, importNumber: 1 } },
+  ]) {
+    for (const axis of ['pitch', 'yaw', 'roll'] as const) {
+      const original = new Recorder(cfg)
+      original.toggle()
+      original.input[axis] = 1
+      original.tick(4 * DT)
+      assert.equal(
+        original.run.events.filter((e) => e.label.endsWith(' detached')).length,
+        axis === 'roll' ? 4 : 2,
+      )
+      assert.equal(original.frame.maxFinLoad, 0)
+      const rec = new Recorder({ ...cfg, simulateFinLoss: false })
+      rec.toggle()
+      rec.input[axis] = 1
+      rec.tick(4 * DT)
+      const warnings = rec.run.events.filter((e) => e.label.endsWith(' overload'))
+      assert.equal(warnings.length, axis === 'roll' ? 4 : 2)
+      assert.ok(warnings.every((e) => e.time === DT))
+      assert.ok(finLoads(cfg, rec.frame).some((f) => f.overload && f.normal !== 0))
+      assert.ok(!rec.run.events.some((e) => e.label.endsWith(' detached')))
+      assert.ok(rec.frame.maxFinLoad > 0)
+      assert.ok(Math.abs(rec.frame.rotation!.rate[axis]) > 0.1)
+    }
+  }
+})
+
+test('replay preserves the chosen loss setting and v10 and v11 retain their original defaults', () => {
+  const base = release(450, 20)
+  const rocket = { ...base.rocket, importNumber: 1 }
+  const catalog = { rockets: [rocket], motors: [base.motor] }
+  for (const simulateFinLoss of [undefined, false, true]) {
+    const cfg = { ...base, rocket, finIds: base.finIds.slice(0, 1), simulateFinLoss }
+    const rec = new Recorder(cfg)
+    rec.toggle()
+    rec.input.yaw = 1
+    rec.tick(4 * DT)
+    const saved = JSON.parse(JSON.stringify(sessionData(rec, defaultView)))
+    const restored = resume(saved, catalog)!.rec
+    assert.deepEqual(restored.run.frames, rec.run.frames)
+    assert.deepEqual(restored.run.events, rec.run.events)
+    assert.equal(restored.frame.maxFinLoad === 0, simulateFinLoss !== false)
+    if (simulateFinLoss === undefined) {
+      saved.current.version = 10
+      const old = resume(saved, catalog)!.rec
+      assert.equal(old.run.physicsVersion, 10)
+      assert.equal(old.run.events.filter((e) => e.label.endsWith(' detached')).length, 2)
+      assert.equal(old.frame.maxFinLoad, 0)
+      saved.current.version = 11
+      const previous = resume(saved, catalog)!.rec
+      assert.ok(previous.frame.maxFinLoad > 0)
+      assert.equal(previous.run.events.filter((e) => e.label.endsWith(' overload')).length, 2)
+    }
+  }
 })
 
 test('losing the last active set removes steering, fin loads and attachment forces', () => {
@@ -142,7 +219,10 @@ test('losing the last active set removes steering, fin loads and attachment forc
     assert.equal(after.finPressure, 0)
     assert.equal(norm(after.steeringForce!), 0)
     assert.ok(loads(cfg, after).find((p) => p.id === cfg.finIds[0])!.force < 1e-10)
-    assert.equal(after.events.length, 0)
+    assert.deepEqual(
+      after.events.filter((e) => e !== 'Apogee'),
+      [],
+    )
   }
 })
 
@@ -179,6 +259,8 @@ test('replay reproduces lost blades, rewind and new flight restore them, v6 rema
 
 test('a marginal one-sample peak clears without damage, even with a rounded imported root', () => {
   const legacy = release(184.1, 20)
+  // Keep the upstream row neutral to isolate the calibrated root threshold.
+  legacy.finIds = legacy.finIds.slice(0, 1)
   // Hold dynamic pressure fixed across the atmospheric model change.
   const cfg = {
     ...legacy,
@@ -205,6 +287,7 @@ test('a marginal one-sample peak clears without damage, even with a rounded impo
 
 test('a steady excess integrates per blade, unloading and reversals reset the timer', () => {
   const cfg = release(1, 20)
+  cfg.finIds = cfg.finIds.slice(0, 1)
   const blade = airframe(cfg).hinges[0]
   const limit = 12 * blade.rootChord
   const factor =
@@ -287,6 +370,8 @@ test('bundled ground launches with ordinary steering retain all blades through b
 
 test('crossing the stall threshold does not produce a step in force, drag or rate', () => {
   const cfg = release()
+  // Here the commanded angle must equal local incidence.
+  cfg.finIds = cfg.finIds.slice(0, 1)
   const initial = initialFrame(cfg)
   const sample = (angle: number) => step(cfg, initial, { ...idle, yaw: angle / cfg.finLimit })
   const below = sample(21.999)

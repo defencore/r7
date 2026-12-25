@@ -1,10 +1,15 @@
-import { useMemo, useState } from 'react'
+import { timeAtTick } from '../physics/clock'
+import { useMemo, useState, type ReactNode } from 'react'
 import { ChevronUp } from 'lucide-react'
 import type { Recorder, Recording } from '../flight/recorder'
-import type { FinAxes, Frame } from '../types'
+import type { FinFlow, Frame } from '../types'
+import { axisReadings } from '../flight/axisReadings'
 import { angleReadings } from '../physics/angles'
 import { finSetLabels } from '../physics/finLabels'
-import { mix } from '../physics/fins'
+import { finLossEnabled, missing } from '../physics/airflow'
+import { airframe } from '../physics/airframe'
+import { finKey } from '../physics/fins'
+import { mixControls } from '../physics/routing'
 import { finLoads, finPeaks } from '../physics/loads'
 import { TelemetryGauge } from './TelemetryGauge'
 import './finLoads.css'
@@ -15,10 +20,73 @@ function signed(value: number, digits: number) {
   return (rounded > 0 ? '+' : '') + rounded.toFixed(digits)
 }
 
-function finStatus(fin: ReturnType<typeof finLoads>[number]) {
+function finStatus(fin: FinFlow) {
   if (fin.detached) return 'Detached'
   if (fin.stalled) return 'Stall · ' + Math.round(fin.efficiency * 100) + '%'
+  if (fin.overload) return 'Overload'
   return null
+}
+
+type FinReading = ReturnType<typeof finLoads>[number]
+
+function unavailable(fin: FinReading, frame: Frame) {
+  return missing(frame.finFlow?.[finKey(fin.id, fin.index)], frame.time)
+}
+
+// A wake can reach a neutral or fixed fin without causing it to stall.
+// Suppress changes that round to zero at the displayed precision.
+function wakeReadings(frame: Frame) {
+  const readings = new Map<string, ReactNode>()
+  function metric(value: number, unit: string) {
+    const text = signed(value, 1)
+    return Number(text) ? (
+      <span>
+        {text}
+        {unit}
+      </span>
+    ) : null
+  }
+  for (const [key, wake] of Object.entries(frame.wake ?? {})) {
+    if (missing(frame.finFlow?.[key], frame.time)) continue
+    const pressure = metric((wake.pressureRatio - 1) * 100, '%')
+    const angle = metric(wake.angle, '°')
+    if (!pressure && !angle) continue
+    readings.set(
+      key,
+      <small
+        className="finWake"
+        title="Estimated changes in dynamic pressure and flow angle caused by upstream fins"
+      >
+        Wake {pressure} {angle}
+      </small>,
+    )
+  }
+  return readings
+}
+
+function HingeReading({ fin, compact }: { fin: FinReading; compact?: boolean }) {
+  const { hingeMoment, servoLoad } = fin
+  if (hingeMoment === undefined) return null
+  const moment =
+    hingeMoment && Math.abs(hingeMoment) < 0.001
+      ? (hingeMoment > 0 ? '+' : '') + hingeMoment.toExponential(1)
+      : signed(hingeMoment, 3)
+  return (
+    <>
+      <span className="hingeMoment" title="Estimated moment about the hinge">
+        {moment}
+        {!compact && ' N·m'}
+      </span>
+      {servoLoad !== undefined && (
+        <small
+          className={'servoLoad' + (servoLoad >= 1 ? ' atLimit' : '')}
+          title="Servo demand as a percentage of stall torque"
+        >
+          {servoLoad > 0 && servoLoad < 0.001 ? '<0.1' : +(servoLoad * 100).toFixed(1)}%
+        </small>
+      )}
+    </>
+  )
 }
 
 export function LoadSummary({ frame }: { frame: Frame }) {
@@ -37,13 +105,34 @@ export function LoadSummary({ frame }: { frame: Frame }) {
   )
 }
 
-function FinTable({ run, frame, seek }: { run: Recording; frame: Frame; seek: (t: number) => void }) {
+type FinLogProps = { run: Recording; frame: Frame; seek: (t: number) => void }
+
+function FinTable({ run, frame, seek, wake }: FinLogProps & { wake: ReturnType<typeof wakeReadings> }) {
   const { config, frames } = run
   const labels = useMemo(() => finSetLabels(config.rocket.fins), [config.rocket.fins])
   const peaks = useMemo(() => finPeaks(config, frames), [config, frames])
   const fins = finLoads(config, frame)
-  if (!fins.length) return <p className="note">This model has no Freeform Fin Sets.</p>
-  if (!fins.some((f) => f.active))
+  const showHinges = run.physicsVersion >= 16 && fins.some((fin) => fin.active)
+  const columns = showHinges ? 4 : 3
+  const fixedReadings =
+    run.physicsVersion >= 13 && (frame.finFlow || wake.size)
+      ? airframe(config).blades.filter(
+          ({ fin, key }) => !fin.freeform && (frame.finFlow?.[key]?.stalled || wake.has(key)),
+        )
+      : []
+  if (!fins.length && !fixedReadings.length)
+    return (
+      <p className="note">
+        {run.physicsVersion >= 13 && config.rocket.fins.length
+          ? 'No fixed fins are stalled at this sample.'
+          : 'This model has no Freeform Fin Sets.'}
+      </p>
+    )
+  if (
+    !wake.size &&
+    !fixedReadings.length &&
+    !fins.some((f) => f.active || f.overload || f.stalled || f.detached)
+  )
     return (
       <p className="note">
         Fin control was off for this flight. For a new flight, select Manual or Waypoints under Guidance
@@ -51,22 +140,29 @@ function FinTable({ run, frame, seek }: { run: Recording; frame: Frame; seek: (t
       </p>
     )
   return (
-    <table className="finTable" aria-label="Estimated control fin loads">
+    <table className="finTable" aria-label="Estimated fin loads">
       <thead>
         <tr>
-          <th>Control fin</th>
+          <th>Fin</th>
           <th>Angle</th>
-          <th>Normal</th>
+          <th title="Signed steering force on this fin">Normal</th>
+          {showHinges && (
+            <th>
+              Hinge
+              {config.servo.model !== 'instant' && <small>Servo</small>}
+            </th>
+          )}
           <th>Peak</th>
         </tr>
       </thead>
       <tbody>
         {fins.map((fin, i) => {
           const peak = peaks[i]
+          const peakTime = timeAtTick(frames, peak.time).toFixed(2)
           const name = labels.get(fin.id) + ' · ' + fin.index
           const status = finStatus(fin)
           const { overload } = fin
-          const missing = fin.detached && !fin.normal && !overload
+          const gone = unavailable(fin, frame)
           return (
             <tr
               key={fin.id + '-' + fin.index}
@@ -77,6 +173,7 @@ function FinTable({ run, frame, seek }: { run: Recording; frame: Frame; seek: (t
               <td>
                 {name}
                 {status && <small className="finStatus">{status}</small>}
+                {wake.get(finKey(fin.id, fin.index))}
                 {overload && (
                   <small className="finStatus">
                     Root {Math.abs(overload.moment).toPrecision(4)} / {overload.limit.toPrecision(4)} N·m
@@ -85,17 +182,20 @@ function FinTable({ run, frame, seek }: { run: Recording; frame: Frame; seek: (t
               </td>
               {fin.active ? (
                 <>
-                  <td>{missing ? '—' : signed(fin.angle, 1) + '°'}</td>
-                  <td>{missing ? '—' : signed(fin.normal, 3) + ' N'}</td>
+                  <td>{gone ? '—' : signed(fin.angle, 1) + '°'}</td>
+                  <td>{gone ? '—' : signed(fin.normal, 3) + ' N'}</td>
+                  {showHinges && (
+                    <td>{gone || fin.hingeMoment === undefined ? '—' : <HingeReading fin={fin} />}</td>
+                  )}
                   <td>
                     {peak.peak ? (
                       <button
                         className="finPeak"
-                        title={'View peak at ' + peak.time.toFixed(2) + ' s'}
-                        aria-label={'View peak for ' + name + ' at ' + peak.time.toFixed(2) + ' s'}
+                        title={'View peak at ' + peakTime + ' s'}
+                        aria-label={'View peak for ' + name + ' at ' + peakTime + ' s'}
                         onClick={() => seek(peak.time)}
                       >
-                        {peak.peak.toFixed(3)} N <small>{peak.time.toFixed(2)} s</small>
+                        {peak.peak.toFixed(3)} N <small>{peakTime} s</small>
                       </button>
                     ) : (
                       '—'
@@ -103,44 +203,79 @@ function FinTable({ run, frame, seek }: { run: Recording; frame: Frame; seek: (t
                   </td>
                 </>
               ) : (
-                <td colSpan={3}>Inactive</td>
+                <td colSpan={columns}>No steering</td>
               )}
             </tr>
           )
         })}
+        {fixedReadings.map(({ key, label, index }) => (
+          <tr key={key}>
+            <td>
+              {label} · {index}
+              {frame.finFlow?.[key]?.stalled && (
+                <small className="finStatus">{finStatus(frame.finFlow[key])}</small>
+              )}
+              {wake.get(key)}
+            </td>
+            <td colSpan={columns}>Fixed</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   )
 }
 
-export function FinLog({
-  run,
-  frame,
-  seek,
-}: {
-  run: Recording
-  frame: Frame
-  seek: (t: number) => void
-}) {
+export function FinLog({ run, frame, seek }: FinLogProps) {
+  const hasFreeform = run.config.rocket.fins.some((fin) => fin.freeform)
+  const wake = wakeReadings(frame)
   return (
     <>
       <LoadSummary frame={frame} />
-      <FinTable run={run} frame={frame} seek={seek} />
-      <p className="note">
-        Normal force is the estimated load from steering, signed in each fin’s local direction. Select a
-        peak to see that instant. Roll loads assume opposing forces.{' '}
-        {run.physicsVersion >= 7 &&
-          'Stall shows remaining steering effectiveness. Detached fins retain their peak reading. '}
-        {run.physicsVersion >= 8 &&
-          'During overload, Root shows bending moment / estimated limit. Brief peaks can subside before the fin detaches. '}
-        Hinge torque and structural stress are outside this model.
-      </p>
+      <FinTable run={run} frame={frame} seek={seek} wake={wake} />
+      {wake.size > 0 && (
+        <p className="note">
+          Wake shows estimated changes in local dynamic pressure (%) and flow angle (°) caused by
+          upstream fins. A fin can be in a wake without stalling.
+        </p>
+      )}
+      {hasFreeform ? (
+        <p className="note">
+          Max fin shows the largest steering force on one blade. Normal shows the signed steering force
+          on each blade. Select a peak to inspect it. Roll loads assume opposing forces.{' '}
+          {run.physicsVersion >= 7 &&
+            'Stall shows how much of the fin’s aerodynamic response remains. Detached fins retain their peak reading. '}
+          {run.physicsVersion >= 13 &&
+            'Fixed fins can stall even with steering off. Only freeform fins can detach. '}
+          {run.physicsVersion >= 8 &&
+            'During overload, Root compares the bending moment with the estimated limit. Wind and rotation can overload a fin even with zero steering force. '}
+          {run.physicsVersion >= 8 &&
+            (finLossEnabled(run.config, run.physicsVersion)
+              ? 'Fin loss was enabled for this flight. '
+              : 'Overloads were recorded without detaching fins. ')}
+          {run.physicsVersion >= 16 && run.config.control !== 'off' && (
+            <>
+              A positive hinge moment tends to increase the displayed fin angle.{' '}
+              {run.config.servo.model === 'instant'
+                ? 'Instant servos have no torque limit. '
+                : 'Servo shows the magnitude of the hinge moment as a percentage of stall torque. '}
+            </>
+          )}
+          Structural stress is outside this model.
+        </p>
+      ) : (
+        run.physicsVersion >= 13 &&
+        run.config.rocket.fins.length > 0 && (
+          <p className="note">
+            Fixed fins respond to airflow without steering. Stall shows how much of each fin’s
+            aerodynamic response remains. These fins cannot detach in this simulation.
+          </p>
+        )
+      )}
     </>
   )
 }
 
-// The bar follows the actual axis, even when the command has already reversed.
-function AxisReadings({ applied, target }: { applied: FinAxes; target: FinAxes }) {
+function AxisReadings({ rows }: { rows: ReturnType<typeof axisReadings> }) {
   return (
     <span className="finAxes">
       <span className="finLegend">
@@ -148,21 +283,21 @@ function AxisReadings({ applied, target }: { applied: FinAxes; target: FinAxes }
         <span>Target</span>
         <ChevronUp aria-hidden="true" />
       </span>
-      {(['pitch', 'yaw', 'roll'] as const).map((axis) => {
-        const actual = applied[axis]
-        const requested = target[axis]
-        const percent = signed(actual * 100, 0) + '%'
+      {rows.map(({ axis, applied, requested, reason }) => {
+        const percent = applied === undefined ? 'N/A' : signed(applied * 100, 0) + '%'
+        const title = `${axis} · Applied ${percent} · Target ${signed(requested * 100, 0)}%`
         return (
-          <span
-            className="finAxis"
-            key={axis}
-            title={`${axis} · Applied ${percent} · Target ${signed(requested * 100, 0)}%`}
-          >
+          <span className="finAxis" key={axis} title={reason ? `${title} · ${reason}` : title}>
             <span>{axis}</span>
             <span className="finTrack" aria-hidden="true">
-              <i
-                style={{ left: 50 + 50 * Math.min(0, actual) + '%', width: Math.abs(actual) * 50 + '%' }}
-              />
+              {applied !== undefined && (
+                <i
+                  style={{
+                    left: 50 + 50 * Math.min(0, applied) + '%',
+                    width: Math.abs(applied) * 50 + '%',
+                  }}
+                />
+              )}
               <em style={{ left: 50 + requested * 50 + '%' }} />
             </span>
             <b>{percent}</b>
@@ -220,6 +355,9 @@ function LiveGrid({ run, frame }: { run: Recording; frame: Frame }) {
   const sets = run.config.rocket.fins
   const labels = useMemo(() => finSetLabels(sets), [sets])
   const fins = finLoads(run.config, frame).filter((f) => f.active)
+  const wake = wakeReadings(frame)
+  const { blades, selected } = airframe(run.config)
+  const passive = wake.size ? blades.filter(({ fin, key }) => !selected(fin) && wake.has(key)) : []
   const rows: (typeof fins)[] = []
   for (const fin of fins) {
     if (fin.index === 1) rows.push([])
@@ -241,9 +379,20 @@ function LiveGrid({ run, frame }: { run: Recording; frame: Frame }) {
         <tbody>
           {rows.map((row) => {
             const first = row[0]
+            const showHinges =
+              run.physicsVersion >= 16 && row.some((fin) => fin.hingeMoment !== undefined)
             return (
               <tr key={first.id}>
-                <td>{labels.get(first.id)}</td>
+                <td>
+                  {labels.get(first.id)}
+                  {showHinges && (
+                    <>
+                      <small>Angle</small>
+                      <small>Hinge N·m</small>
+                      {run.config.servo.model !== 'instant' && <small>Servo</small>}
+                    </>
+                  )}
+                </td>
                 {row.map((f) => {
                   const status = finStatus(f)
                   return (
@@ -256,9 +405,11 @@ function LiveGrid({ run, frame }: { run: Recording; frame: Frame }) {
                           : ''
                       }
                     >
-                      {(!f.detached || !!f.normal || !!f.overload) && (
+                      {!unavailable(f, frame) && (
                         <>
                           {signed(f.normal, 3)} N<small>{signed(f.angle, 1)}°</small>
+                          {showHinges && <HingeReading fin={f} compact />}
+                          {wake.get(finKey(f.id, f.index))}
                         </>
                       )}
                       {status && <small className="finStatus">{status}</small>}
@@ -270,6 +421,14 @@ function LiveGrid({ run, frame }: { run: Recording; frame: Frame }) {
           })}
         </tbody>
       </table>
+      {passive.map(({ label, key, index }) => (
+        <div key={key} className="passiveWake">
+          <span>
+            {label} · {index}
+          </span>
+          {wake.get(key)}
+        </div>
+      ))}
     </div>
   )
 }
@@ -281,9 +440,12 @@ export function LiveFinLoads({ rec }: { rec: Recorder }) {
   const aim = rec.angleTarget
   const angles = aim && angleRows(angleReadings(frame), angleReadings(aim))
   // Before release the controls preview deflection with zero aerodynamic load.
-  const display = rec.started || frame.onGuide ? frame : { ...frame, ...rec.controls }
+  const display = rec.started ? frame : { ...frame, ...rec.controls }
   const target =
-    !rec.started && run.config.control === 'manual' ? mix(rec.input) : (frame.servo?.target ?? display)
+    !rec.started && run.config.control === 'manual'
+      ? mixControls(run.config, rec.input)
+      : (frame.servo?.target ?? display)
+  const axes = angles ? undefined : axisReadings(run.config, display, target)
   return (
     <div className="liveFinLoads">
       {open && <LiveGrid run={run} frame={display} />}
@@ -291,13 +453,20 @@ export function LiveFinLoads({ rec }: { rec: Recorder }) {
         type="button"
         className="loadToggle"
         aria-label="Live fin loads"
-        aria-description={angles
-          ?.map(({ title }) => title)
-          .join('. ')
-          .replaceAll('°', ' degrees ')
-          .replaceAll('′', ' arcminutes')
-          .replaceAll('—', 'undefined')}
-        title={open ? 'Hide individual fin readings' : 'Show forces and angles for each fin'}
+        aria-description={
+          angles
+            ?.map(({ title }) => title)
+            .join('. ')
+            .replaceAll('°', ' degrees ')
+            .replaceAll('′', ' arcminutes')
+            .replaceAll('—', 'undefined') ||
+          axes
+            ?.map(({ reason }) => reason)
+            .filter(Boolean)
+            .join(' ') ||
+          undefined
+        }
+        title={open ? 'Hide individual fin readings' : 'Show steering forces and angles for each fin'}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
@@ -317,7 +486,8 @@ export function LiveFinLoads({ rec }: { rec: Recorder }) {
           peak={peaks.lateralG}
           minimum={1}
         />
-        {angles ? <AngleReadings rows={angles} /> : <AxisReadings applied={display} target={target} />}
+        {angles && <AngleReadings rows={angles} />}
+        {axes && <AxisReadings rows={axes} />}
       </button>
     </div>
   )

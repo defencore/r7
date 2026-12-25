@@ -1,3 +1,4 @@
+import { timeAtTick } from '../physics/clock'
 import { componentPeaks } from '../flight/componentPeaks'
 import type { Recording } from '../flight/recorder'
 import { loads } from '../physics/loads'
@@ -24,11 +25,15 @@ export function ComponentLoads({
   return (
     <>
       <LoadSummary frame={sample} />
-      <table className="componentTable" aria-label="Estimated component loads">
+      <table
+        className="componentTable"
+        data-shared-g={run.physicsVersion < 14}
+        aria-label="Estimated component loads"
+      >
         <thead>
           <tr>
             <th>Component</th>
-            <th>Body g</th>
+            <th>{run.physicsVersion >= 14 ? 'Local g' : 'Body g'}</th>
             <th>Attachment force</th>
             <th>Peak force</th>
           </tr>
@@ -36,7 +41,7 @@ export function ComponentLoads({
         <tbody>
           {loads(config, sample).map((part, i) => {
             const peak = peaks[i]
-            const time = peak.time.toFixed(2) + ' s'
+            const time = timeAtTick(frames, peak.time).toFixed(2) + ' s'
             const name = i + 1 + '. ' + part.name
             return (
               <tr key={i}>
@@ -73,8 +78,11 @@ export function ComponentLoads({
           : ' Peaks include the initial support load on the launcher.'}
       </p>
       <p className="note">
-        Body g is shared by all parts. Attachment force estimates the net load transferred by each
-        component. These estimates exclude bending, vibration and ground impact.
+        {run.physicsVersion >= 14
+          ? 'Local g includes rotation at each component’s center of mass. The summary above shows the load at the vehicle’s center of mass. '
+          : 'Body g is shared by all parts. '}
+        Attachment force estimates the net load transferred by each component. These estimates exclude
+        bending, vibration and ground impact.
         {config.recovery !== 'off' &&
           (config.rocket.parts.some((part) => part.type === 'parachute')
             ? ' All canopy drag is assigned to the first parachute component.'
