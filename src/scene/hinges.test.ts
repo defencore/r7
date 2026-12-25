@@ -8,6 +8,7 @@ import { initialFrame } from '../physics/index.ts'
 import { finLoads } from '../physics/loads.ts'
 import { splitControls } from '../physics/routing.ts'
 import { createRocket, setDeflections } from '../vehicle/rocket.ts'
+import { positionFins } from '../vehicle/finPositions.ts'
 import { disposeObject } from '../vehicle/primitives.ts'
 
 const config = { ...defaults(), control: 'manual' as const }
@@ -49,6 +50,28 @@ test('each row pivots about its own marked axis without moving its neutral surfa
   near(atHeight(0), rocket.length - tail.offset - 0.171 * 0.47)
   assert.ok(guides.every((guide) => !guide.visible))
   disposeObject(body)
+})
+
+test('moving a row translates the whole mesh and its hinge without changing the pivot or other rows', () => {
+  const shifted = positionFins(rocket, { [tail.id]: -32 })
+  const setup = { ...config, hingePercent: { [tail.id]: 28 } }
+  const poses = [rocket, shifted.rocket].map((design) => {
+    const body = createRocket(design, new T.Texture())
+    setDeflections(body, setup, deflected, frame, true)
+    const positions = body.getObjectsByProperty('name', 'Hinge axis').map((marker) => {
+      const blade = marker.parent!.children.find((c) => c !== marker)!
+      return [marker, blade].map((object) => object.getWorldPosition(new T.Vector3()))
+    })
+    disposeObject(body)
+    return positions
+  })
+  for (const [index, row] of poses[1].entries()) {
+    const travel = index < tail.count ? 0.032 : 0
+    for (const [i, point] of row.entries()) {
+      const delta = point.clone().sub(poses[0][index][i])
+      near(delta.distanceTo(new T.Vector3(0, travel, 0)), 0)
+    }
+  }
 })
 
 test('hinge guides are restricted to attached, selected fins before launch', () => {

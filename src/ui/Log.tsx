@@ -1,12 +1,17 @@
+import { RecordedFlow } from './RecordedFlow'
+import { FlowDemo } from './FlowDemo'
+import { FlexPanel } from './FlexPanel'
+import { sampleWind } from '../physics/wind'
 import { sampleTime, timeAtTick } from '../physics/clock'
 import { useMemo, useState } from 'react'
 import { ChartNoAxesCombined, Download, ListOrdered } from 'lucide-react'
 import { DT } from '../physics'
 import { servoTorque } from '../physics/servo'
 import { motorProfile } from '../physics/motor'
-import { airframe } from '../physics/airframe'
+import { finSetLabels } from '../physics/finLabels'
+import { finShift } from '../vehicle/finPositions'
 import { angleReadings } from '../physics/angles'
-import { flightCsv } from '../physics/csv'
+import { flightCsv, referenceDrag } from '../physics/csv'
 import { clock } from '../flight/models'
 import { axisReadings } from '../flight/axisReadings'
 import { formatSite } from '../flight/site'
@@ -125,6 +130,13 @@ function SampleReadings({ run, sample }: { run: Recording; sample: Frame }) {
             : 'No ASL data',
         ],
       ]
+  if (run.physicsVersion >= 19) {
+    readings.push(['Local wind', rate(sampleWind(config, sample, run.physicsVersion), 'm/s')])
+    readings.push(['Rotation substeps', String(sample.rotation?.substeps ?? 0)])
+  }
+  if (sample.loadCd !== undefined) readings.push(['Interval airframe Cd', rotationValue(sample.loadCd)])
+  if (sample.loadDragFactor !== undefined)
+    readings.push(['Interval drag factor', sample.loadDragFactor.toFixed(3) + '×'])
   readings.push(
     ['Angular speed', rate(rotation.rotationSpeed, '°/s')],
     ['Roll rate', rate(rotation.rollRate, '°/s')],
@@ -144,9 +156,12 @@ function SampleReadings({ run, sample }: { run: Recording; sample: Frame }) {
       </dl>
       <p>
         {air
-          ? 'Mach compares airspeed to the local speed of sound. The drag factor scales low-speed drag.'
+          ? 'Mach compares airspeed to the local speed of sound. R7 estimates how Mach changes drag and fin response.'
           : 'Standard atmosphere at the selected height.'}{' '}
-        Rotation is measured between recorded poses. Rates need two samples and acceleration needs three.
+        {run.physicsVersion >= 19
+          ? 'Angular speed includes all rotation substeps. Interval Cd includes the Mach adjustment and fin effects for the preceding step. It excludes canopy drag.'
+          : 'Rotation is measured between recorded poses.'}{' '}
+        Rates need two samples and acceleration needs three.
       </p>
     </section>
   )
@@ -160,7 +175,7 @@ function rotationValue(n: number) {
   return String(Number(n.toPrecision(4)))
 }
 
-function RotationReadings({ sample }: { sample: Frame }) {
+function RotationReadings({ sample, version }: { sample: Frame; version: number }) {
   const { rotation } = sample
   if (!rotation) return null
   const degrees = 180 / Math.PI
@@ -234,6 +249,9 @@ function RotationReadings({ sample }: { sample: Frame }) {
         )}
       </table>
       <p>
+        {version < 19
+          ? 'Legacy rate limits can affect the reported torque. '
+          : 'Net torque is averaged over the rotation substeps. '}
         Rates are sampled at the end of each step. Inertia uses the step’s mean mass.{' '}
         {tensor && 'A detached fin leaves the mass calculation on the next step. '}Acceleration is
         averaged over the step. Positive pitch tilts the nose down, positive yaw turns it right and
@@ -246,6 +264,7 @@ function RotationReadings({ sample }: { sample: Frame }) {
 function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
   const { config, frames } = run
   const { motor, rocket } = config
+  const labels = finSetLabels(rocket.fins)
   const profile = motorProfile(motor)
   const last = frames.at(-1)!
   const sampleLabel =
@@ -259,7 +278,7 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
     }
     return { peakSpeed, peakG }
   }, [frames, frames.length])
-  const cd = airframe(config).dragArea / (Math.PI * (rocket.diameter / 2) ** 2)
+  const { cd, source } = referenceDrag(config)
   return (
     <>
       <div className="loadSummary">
@@ -281,6 +300,22 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
               {rocket.name} · Physics v{run.physicsVersion}
             </td>
           </tr>
+          {config.finShiftMm && (
+            <tr>
+              <td>Fin positions</td>
+              <td>
+                {rocket.fins.map((fin) => {
+                  const mm = finShift(config, fin)
+                  return (
+                    <div key={fin.id}>
+                      {labels.get(fin.id)} · {+(fin.offset * 1000).toFixed(2)} mm from nose
+                      {mm !== 0 && ' (' + (mm > 0 ? '+' : '') + mm + ' mm)'}
+                    </div>
+                  )
+                })}
+              </td>
+            </tr>
+          )}
           <tr>
             <td>Motor</td>
             <td>
@@ -348,17 +383,28 @@ function MotorReadings({ run, sample }: { run: Recording; sample: Frame }) {
             <td>Wind</td>
             <td>
               {config.windSpeed.toFixed(1)} m/s toward {config.windAzimuth}°
+              {run.physicsVersion >= 19 &&
+                config.windSpeedAt1km !== undefined &&
+                ' · ' + config.windSpeedAt1km.toFixed(1) + ' m/s at 1 km'}
+              {run.physicsVersion >= 19 &&
+                !!config.windGust &&
+                ' · gusts up to ±' + config.windGust.toFixed(1) + ' m/s'}
             </td>
           </tr>
           <tr>
+            <td>Reference Cd</td>
             <td>
-              {sample.air ? 'Low-speed body + fins' : 'Body + fins'} Cd (
-              {rocket.cd === undefined ? 'estimated' : 'override'})
+              {Number(cd.toPrecision(6))} ·{' '}
+              {source === 'geometry_estimate' ? 'Geometry estimate' : 'Model override'}
             </td>
-            <td>{cd.toFixed(3)}</td>
           </tr>
         </tbody>
       </table>
+      <p className="note">
+        Reference Cd covers the intact body and fins.
+        {sample.air && ' The drag factor scales this low-speed value.'}
+        {run.physicsVersion >= 18 && ' R7 estimates fin stall and wake effects separately.'}
+      </p>
       <p className="note">
         At {sampleLabel}, curve thrust is {profile.thrustAt(sampleTime(sample)).toFixed(2)} N. The thrust
         chart shows the mean over each interval. Speed is relative to the ground. Airspeed includes the
@@ -461,7 +507,7 @@ export function Log({ rec, close, update }: { rec: Recorder; close: () => void; 
             </button>
           </div>
           <div className="tabs loadTabs">
-            {['Events', 'Fin loads', 'Component loads', 'Flight data'].map((t) => (
+            {['Events', 'Fin loads', 'Component loads', 'Flight data', 'Flex', 'Flow'].map((t) => (
               <button
                 key={t}
                 aria-pressed={t === tab}
@@ -494,12 +540,19 @@ export function Log({ rec, close, update }: { rec: Recorder; close: () => void; 
               <ServoReadings run={run} />
               <FinLog run={run} frame={sample} seek={setTime} />
             </>
+          ) : tab === 'Flow' ? (
+            <>
+              <FlowDemo key={run.id} run={run} sample={sample} />
+              <RecordedFlow run={run} sample={sample} />
+            </>
+          ) : tab === 'Flex' ? (
+            <FlexPanel key={run.id} run={run} index={Math.round(sample.time / DT)} seek={setTime} />
           ) : tab === 'Component loads' ? (
             <ComponentLoads run={run} sample={sample} seek={setTime} />
           ) : (
             <>
               <SampleReadings run={run} sample={sample} />
-              <RotationReadings sample={sample} />
+              <RotationReadings version={run.physicsVersion} sample={sample} />
               <MotorReadings run={run} sample={sample} />
               <AttitudeReadings sample={sample} />
               <ServoReadings run={run} sample={sample} />

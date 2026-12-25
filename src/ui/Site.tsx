@@ -5,10 +5,11 @@ import { compass } from '../flight/models'
 import { pressureLabel } from '../flight/atmosphere'
 import { defaultSite, moveOnMap, setCoordinates, type SitePoint } from '../flight/site'
 import { atlas } from '../scene/world'
-import { Dialog, Numeric, Slider } from './Fields'
+import { Dialog, Numeric } from './Fields'
 import { PlaceName } from './PlaceName'
+import { WindFields, type WindSettings } from './WindFields'
 
-type Location = SitePoint & Pick<Config, 'windSpeed' | 'windAzimuth' | 'siteAltitude'>
+type Location = SitePoint & WindSettings & Pick<Config, 'siteAltitude'>
 
 const degrees = (text: string) => {
   const normalized = text.trim().replace('−', '-').replace(',', '.')
@@ -47,7 +48,12 @@ export function Site({
   apply: (next: Location) => void
 }) {
   const [siteAltitude, setSiteAltitude] = useState(initial.siteAltitude)
-  const [wind, setWind] = useState({ windAzimuth: initial.windAzimuth, windSpeed: initial.windSpeed })
+  const [wind, setWind] = useState<WindSettings>({
+    windAzimuth: initial.windAzimuth,
+    windSpeed: initial.windSpeed,
+    windSpeedAt1km: initial.windSpeedAt1km,
+    windGust: initial.windGust,
+  })
   const [anchor, setAnchor] = useState<SitePoint>(() => ({
     siteLatitude: initial.siteLatitude,
     siteLongitude: initial.siteLongitude,
@@ -172,22 +178,7 @@ export function Site({
             Wind <MoveRight style={{ transform: 'rotate(' + (wind.windAzimuth - 90) + 'deg)' }} />{' '}
             {compass(wind.windAzimuth)}
           </h3>
-          <Slider
-            label="Speed"
-            value={wind.windSpeed}
-            min={0}
-            max={30}
-            step={0.1}
-            unit="m/s"
-            change={(windSpeed) => setWind({ ...wind, windSpeed })}
-          />
-          <Slider
-            label="Direction"
-            value={wind.windAzimuth}
-            max={360}
-            unit="°"
-            change={(windAzimuth) => setWind({ ...wind, windAzimuth })}
-          />
+          <WindFields inDialog wind={wind} change={(patch) => setWind({ ...wind, ...patch })} />
         </div>
       </div>
       <p className="note">Drag the pin to adjust the simulated launch point.</p>

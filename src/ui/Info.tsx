@@ -20,6 +20,11 @@ export function Help({ close }: { close: () => void }) {
           above the horizon. Azimuth and wind direction are measured clockwise from north. Press Launch
           or Space.
         </p>
+        <p>
+          Field &amp; wind lets you change wind speed with height and add repeatable gusts. Speed at 1 km
+          is measured above the field. Restore steady wind keeps the field speed and direction. The wind
+          reading in the flight view follows the rocket.
+        </p>
         <h3>Set the launcher</h3>
         <p>
           Use the arrows beside the elevation (EL) and azimuth (AZ) scales or the arrow keys before
@@ -102,6 +107,12 @@ export function Help({ close }: { close: () => void }) {
           In flight, the Fins panel shows the roll angle and current roll rate in degrees per second.
           Positive rates mean clockwise rotation as seen from the tail. Release Q or E and watch the rate
           as the fins center. The rocket can keep spinning even when the roll bar reads 0%.
+        </p>
+        <h3>Move fins along the body</h3>
+        <p>
+          Before launch, open Fin positions. Drag a slider, use the 1 mm arrows or enter a shift in
+          millimetres. Negative values move the row toward the nose, positive values toward the tail.
+          Each flight keeps its own layout. Reset all positions restores the original design.
         </p>
         <h3>Assign fin controls</h3>
         <p>
@@ -186,15 +197,27 @@ export function Help({ close }: { close: () => void }) {
           Fin loads still shows the force it carried during the last interval.
         </p>
         <p>
-          Rotation shows angular speed between successive recorded poses, including roll. Roll rate shows
-          signed spin about the body axis. Its peak is the largest magnitude in either direction. Flight
-          data also shows roll acceleration from three consecutive samples.
+          Rotation includes roll. From v19, fast turns use extra rotation steps between recorded samples.
+          Angular speed counts these steps, including complete turns. Roll rate shows signed spin about
+          the body axis. Its peak is the largest magnitude in either direction. Flight data also shows
+          roll acceleration from three consecutive samples.
         </p>
         <p>
           After a fin detaches, the center of mass can move off the motor axis. This changes how thrust
           turns the rocket. In Flight log → Flight data, select CG offset to see the shift in
           millimeters. Rotational dynamics shows its direction and the full inertia tensor. Earlier
           recordings keep their original motion model.
+        </p>
+        <p>
+          In Flight log, Flex illustrates body bending and fin vibration using relative loads from your
+          recording. Use the slider or play it at quarter speed.
+        </p>
+        <p>
+          In Flow, select a time on the chart to see the model’s silhouette in a coarse 2D flow
+          simulation. Flight angle uses the direction of airflow in the pitch plane. Axial points the
+          nose into the flow. Compare speed, relative pressure and vorticity, or switch to the reference
+          cylinder. The tunnel uses its own speed and clock. The fin readings below it come from the
+          recorded flight. Neither display changes the trajectory or predicts structural failure.
         </p>
         <h3>Recover and replay</h3>
         <p>

@@ -8,6 +8,7 @@ import {
   Crosshair,
   Gamepad2,
   MapPin,
+  MoveHorizontal,
   Plus,
   RotateCcw,
   Rocket,
@@ -22,11 +23,13 @@ import { BalloonPlacement } from './BalloonPlacement'
 import { formatSite } from '../flight/site'
 import { pressureLabel } from '../flight/atmosphere'
 import { PlaceName } from './PlaceName'
+import { WindFields } from './WindFields'
 import { motorProfile } from '../physics/motor'
 import { finLossEnabled } from '../physics/airflow'
 import { activeFlaps, airframe } from '../physics/airframe'
 import { finSetLabels } from '../physics/finLabels'
 import { FinSets } from './FinRouting'
+import { FinPositions } from './FinPositions'
 import { servoTorque } from '../physics/servo'
 import type { Chute, Config, Motor, Vec } from '../types'
 import type { Recorder, Recording } from '../flight/recorder'
@@ -693,26 +696,14 @@ export function Setup({
               <br />
               Standard pressure <b>{pressureLabel(c.siteAltitude)}</b>
             </p>
-            <Slider
-              label="Wind speed"
-              unit="m/s"
-              value={c.windSpeed}
-              max={30}
-              step={0.1}
-              change={(windSpeed) => change({ windSpeed })}
-            />
-            <Slider
-              label="Wind direction"
-              unit="°"
-              value={c.windAzimuth}
-              max={360}
-              change={(windAzimuth) => change({ windAzimuth })}
-            />
+            <WindFields wind={c} change={change} />
             <p className="note">
               Wind blows toward {compass(c.windAzimuth)}. Bearings run clockwise from north.
             </p>
           </>,
-          c.windSpeed + ' m/s ' + compass(c.windAzimuth),
+          c.windSpeedAt1km !== undefined || c.windGust
+            ? 'Variable ' + compass(c.windAzimuth)
+            : c.windSpeed + ' m/s ' + compass(c.windAzimuth),
         )}
         {section(
           'Recovery',
@@ -720,6 +711,13 @@ export function Setup({
           <Recovery config={c} change={change} />,
           { off: 'Off', single: 'Single', dual: 'Dual' }[c.recovery],
         )}
+        {c.rocket.fins.length > 0 &&
+          section(
+            'Fin positions',
+            <MoveHorizontal />,
+            <FinPositions key={c.rocket.id} config={c} change={change} />,
+            c.finShiftMm ? Object.keys(c.finShiftMm).length + ' moved' : 'Original',
+          )}
         {section(
           'Guidance',
           <Gamepad2 />,

@@ -36,6 +36,7 @@ export function steer(
   liftFactor = 1,
   holdAttitude = false,
   loadServos = false,
+  resolveLater = false,
 ): Steering {
   const { controlArea } = geometry
   const speed = norm(relative)
@@ -121,6 +122,10 @@ export function steer(
   const strength = Math.hypot(pitch, yaw)
   const forceLimit = 0.5 * rho * speed ** 2 * controlArea * 0.12 * liftFactor
   const rawPressure = (forceLimit * gain) / controlArea
+  // v19 always resolves individual blades. Skip the old provisional
+  // turn, which assumed the intact set and had a separate rate cap.
+  if (resolveLater && strength >= 1e-8)
+    return { ...idle, ...command, rawPressure, finPressure: rawPressure }
   if (strength < 1e-8) {
     // Opposing loads generate a roll couple without net translation.
     return {
@@ -165,6 +170,7 @@ export function surfaceResponse(
   passive = false,
   rigid = false,
   hinges?: HingeStep,
+  midpointTurn = false,
 ): Steering {
   if (!command.finPressure) return command
   const speed = norm(relative)
@@ -278,7 +284,13 @@ export function surfaceResponse(
   const turn = lateral >= 1e-12
   let factor = 1
   if (turn) {
-    if (directional) {
+    if (midpointTurn) {
+      // Rotate the air-relative velocity about the interval midpoint.
+      // The normal load does no work, even on a long turn. This replaces
+      // the fixed 90°/s cap in the older playback equations.
+      const half = (dt * lateral) / (2 * mass * speed)
+      factor = 1 / (1 + half * half)
+    } else if (directional) {
       const angle = Math.min(Math.PI / 2, lateral / (mass * speed)) * dt
       factor = (speed * Math.sin(angle) * mass) / (dt * lateral)
     } else {
@@ -294,7 +306,11 @@ export function surfaceResponse(
   // Rationalize (axialSpeed - speed) to avoid cancellation on tiny turns.
   // Share the small axial contribution in proportion to each component of
   // the resultant. The same linear map applies to every set and its moment.
-  const axial = turn ? -(dt * factor ** 2) / (mass * (axialSpeed + speed)) : 0
+  const axial = !turn
+    ? 0
+    : midpointTurn
+      ? -(dt * factor) / (2 * mass * speed)
+      : -(dt * factor ** 2) / (mass * (axialSpeed + speed))
   function project(p: number, y: number) {
     const along = axial * (pitch * p + yaw * y)
     return add(scale(tangent(p, y), factor), scale(forward, along))
@@ -303,13 +319,13 @@ export function surfaceResponse(
   if (body) {
     force = turn ? project(pitch, yaw) : zero()
     velocity = turn ? add(relative, scale(force, dt / mass)) : relative
-    // Sum r × F using the post-limit world forces, including their axial
+    // Sum r × F using the resolved world forces, including their axial
     // shares. Opposite forces can cancel in translation while producing spin.
     const pForce = project(1, 0)
     const yForce = project(0, 1)
     const moment = add(cross(pitchArm, pForce), cross(yawArm, yForce))
     if (hinges) {
-      // The same capped force as the body receives, projected onto dr/dδ.
+      // The same force as the body receives, projected onto dr/dδ.
       // Exclude any fixed panel sharing lift with the movable trailing edge.
       for (const h of geometry.hinges) {
         const pose = hinges.poses[h.key]

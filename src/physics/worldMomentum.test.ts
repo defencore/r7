@@ -76,3 +76,54 @@ test('physics v13 recordings retain the previous mid-bank swing', () => {
   const recorded = { x: 0.5488114757000949, y: -0.8215860144626467, z: -0.1542802157739872 }
   assert.ok(norm(sub(frame.direction, recorded)) < 1e-12)
 })
+
+test('fast free rotation retains momentum through substeps with symmetric or asymmetric inertia', () => {
+  for (const asymmetric of [false, true]) {
+    const config = freeBody()
+    if (asymmetric) {
+      config.rocket = {
+        ...config.rocket,
+        fins: config.rocket.fins.map((fin, i) => (i === 0 ? { ...fin, count: 1, rotation: 0.53 } : fin)),
+      }
+    }
+    let frame = initialFrame(config)
+    frame.rotation!.rate = { pitch: 5, yaw: -3, roll: -90 }
+    const initial = worldMomentum(frame)
+    for (let i = 0; i < 200; i++) {
+      frame = step(config, frame, idle)
+      assert.ok(frame.rotation!.substeps! > 1)
+      assert.ok(Math.abs(frame.rotation!.rate.roll) > 10 * Math.PI)
+      assert.ok(norm(sub(worldMomentum(frame), initial)) / norm(initial) < 1e-9)
+      assert.ok(Math.abs(dot(frame.direction, frame.referenceRight)) < 1e-12)
+      assert.ok(Math.hypot(...Object.values(frame.rotation!.torque)) < 1e-10)
+    }
+  }
+})
+
+test('an entire turn in one sample is not lost in telemetry and v18 still clips it', async () => {
+  const { recordedRotation } = await import('../flight/motionReadings.ts')
+  const config = freeBody()
+  const start = initialFrame(config)
+  start.rotation!.rate.roll = -200 * Math.PI
+  const frame = step(config, start, idle)
+  assert.ok(Math.abs(frame.bank + 360) < 1e-9)
+  const reading = recordedRotation([start, frame], 1, config.azimuth)
+  assert.ok(Math.abs(reading.rotationSpeed! - 36000) < 1e-8)
+  assert.ok(Math.abs(reading.rollRate! + 36000) < 1e-8)
+  assert.equal(step(config, start, idle, 18).rotation!.rate.roll, -10 * Math.PI)
+})
+
+test('unresolved rotation stops cleanly without reporting a landing or a new physical sample', async () => {
+  const { ended, rotationLimit } = await import('./clock.ts')
+  const config = freeBody()
+  const start = initialFrame(config)
+  start.rotation!.rate.roll = 1e6
+  const frame = step(config, start, idle)
+  assert.ok(ended(frame))
+  assert.equal(frame.phase, rotationLimit)
+  assert.equal(frame.landed, false)
+  assert.deepEqual(frame.position, start.position)
+  assert.equal(frame.impulse, start.impulse)
+  assert.equal(frame.events.length, 1)
+  assert.equal(step(config, frame, idle).events.length, 0)
+})

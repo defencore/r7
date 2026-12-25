@@ -1,5 +1,7 @@
+import { ended } from '../physics/clock.ts'
 import type { AngleTarget, Config, Frame } from '../types.ts'
 import type { Catalog } from '../data/catalog.ts'
+import { originalRocket, positionFins } from '../vehicle/finPositions.ts'
 import { CURRENT_PHYSICS, physicsVersions } from '../physics/index.ts'
 import { defaultServo } from '../physics/servo.ts'
 import { appendFrame, createRecording, emptyInput, Recorder, type Recording } from './recorder.ts'
@@ -79,7 +81,7 @@ function rebuild(data: StoredRun, library: Catalog): Recording | undefined {
   const config = {
     ...data.config,
     ...site,
-    rocket,
+    ...(data.config.finShiftMm ? positionFins(rocket, data.config.finShiftMm) : { rocket }),
     motor,
     ground: data.config.ground ?? true,
     siteAltitude: data.config.siteAltitude ?? 0,
@@ -98,7 +100,7 @@ function rebuild(data: StoredRun, library: Catalog): Recording | undefined {
     input = emptyInput()
   for (let index = 0; index < data.count - 1; index++) {
     if (run.inputs[next]?.index === index) input = run.inputs[next++]
-    if (appendFrame(run, input).landed) break
+    if (ended(appendFrame(run, input))) break
   }
   return run
 }
@@ -118,7 +120,7 @@ export function sessionData(rec: Recorder, view: View, catalog?: Catalog, limit 
   let archived: Catalog | undefined
   if (catalog) {
     const rockets = missingItems(
-      runs.map((r) => r.config.rocket),
+      runs.map((r) => originalRocket(r.config.rocket)),
       catalog.rockets,
     )
     const motors = missingItems(

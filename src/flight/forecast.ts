@@ -1,3 +1,4 @@
+import { ended } from '../physics/clock.ts'
 import type { Frame, Input, Vec } from '../types.ts'
 import type { View } from '../scene/camera.ts'
 import { DT, step } from '../physics/index.ts'
@@ -109,7 +110,7 @@ class Projection {
   }
 
   extend(run: Recording, seconds: number) {
-    if (this.end.landed || this.end.time >= horizon) return false
+    if (ended(this.end) || this.end.time >= horizon) return false
     const input = { ...this.input }
     if (this.end !== this.origin) input.main = input.drogue = false
     for (let i = 0; i < seconds / DT; i++) {
@@ -118,7 +119,7 @@ class Projection {
       // Deployment buttons are one-shot commands, unlike held steering.
       input.main = input.drogue = false
       this.end = frame
-      const done = frame.landed || frame.time >= horizon
+      const done = ended(frame) || frame.time >= horizon
       const stride = frame.main || frame.drogue ? 25 : 5
       if (done || i % stride === 0 || frame.events.length || i === seconds / DT - 1) {
         // The travel prefix ends at the first deployment, even if the canopy tears.
@@ -245,7 +246,7 @@ function cacheFor(run: Recording) {
 }
 
 function predictRocket(rec: Recorder, cache: Cache) {
-  if (rec.frame.landed || rec.frame.time >= horizon) return
+  if (ended(rec.frame) || rec.frame.time >= horizon) return
   const prior = previousInput(rec)
   const command = rec.reviewing
     ? { ...(prior ?? emptyInput()), aim: rec.frame.aim, main: false, drogue: false }
@@ -262,7 +263,7 @@ function predictRocket(rec: Recorder, cache: Cache) {
 // zooming and redrawing the map reuse the same world-space path.
 export function extendForecast(rec: Recorder) {
   const cache = forecasts.get(rec.run)
-  if (rec.frame.landed || !cache?.projection?.extend(rec.run, 10)) return false
+  if (ended(rec.frame) || !cache?.projection?.extend(rec.run, 10)) return false
   cache.readings = undefined
   return true
 }
@@ -287,7 +288,7 @@ export function targetReadings(rec: Recorder): readonly TargetReading[] {
       position,
       distance,
       closestSeconds: projection?.closestSeconds(frame, target, offset) ?? null,
-      speedSeconds: !frame.landed && frame.speed > 0 ? distance / frame.speed : null,
+      speedSeconds: !ended(frame) && frame.speed > 0 ? distance / frame.speed : null,
       lead: projection?.lead(frame, target, distance) ?? null,
     })
   }

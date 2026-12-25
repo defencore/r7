@@ -1,8 +1,31 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { defaults } from '../flight/models.ts'
+import { airframe } from './airframe.ts'
 import { flightCsv } from './csv.ts'
 import { initialFrame } from './index.ts'
+
+test('CSV distinguishes the intact reference Cd from the changing drag factor', async () => {
+  const base = defaults()
+  for (const cd of [undefined, 0, 0.41726]) {
+    const config = { ...base, rocket: { ...base.rocket, cd } }
+    const first = initialFrame(config)
+    const second = { ...first, time: 0.01, air: { ...first.air!, dragFactor: 1.4 } }
+    const [head, ...rows] = (await flightCsv(config, [first, second]).text()).trim().split('\r\n')
+    const columns = head.replaceAll('"', '').split(',')
+    const expected = cd ?? airframe(config).dragArea / (Math.PI * (config.rocket.diameter / 2) ** 2)
+    for (const [i, data] of rows.entries()) {
+      const row = data.split(',')
+      assert.equal(row.length, columns.length)
+      assert.equal(row[columns.indexOf('drag_factor')], i === 0 ? '1' : '1.4')
+      assert.equal(row[columns.indexOf('reference_cd')], String(+expected.toPrecision(10)))
+      assert.equal(
+        row[columns.indexOf('reference_cd_source')],
+        cd === undefined ? '"geometry_estimate"' : '"model_override"',
+      )
+    }
+  }
+})
 
 test('CSV separates simulated body axes in SI from angular motion measured between poses', async () => {
   const config = defaults()

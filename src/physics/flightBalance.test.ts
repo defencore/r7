@@ -35,15 +35,16 @@ function near(actual: number, expected: number) {
 test('after the tail loses its yaw pair, only the trim attachment carries the steering force', () => {
   const cfg = release(210, 20)
   const [tail, trim] = cfg.finIds
-  const yaw = { ...emptyInput(), yaw: 1 }
-  let loss = initialFrame(cfg)
-  for (let i = 0; i < 50; i++) {
-    loss = step(cfg, loss, yaw)
-    if (finLoads(cfg, loss).some((fin) => fin.detached)) break
-  }
-  // The surviving trim pair can be stalled at the instant of loss. Check
-  // load partition after it reattaches, without a second drag contribution.
-  const frame = step(cfg, loss, { ...yaw, yaw: 0.5 })
+  // Isolate load partition from the time history of the overload.
+  // Without the old turn cap this particular pulse can unload the pair
+  // before it breaks. Failure progression is covered by the next test.
+  const loss = initialFrame(cfg)
+  const pair = airframe(cfg).hinges.filter((h) => h.fin.id === tail && (h.index === 1 || h.index === 3))
+  loss.finFlow = Object.fromEntries(
+    pair.map(({ key }) => [key, { detached: true, detachedAt: 0, stalled: false, efficiency: 0 }]),
+  )
+  loss.mass = remainingBody(cfg.rocket, loss.finFlow).dryMass + cfg.motor.mass
+  const frame = step(cfg, loss, { ...emptyInput(), yaw: 0.5 })
   const fins = finLoads(cfg, frame)
   assert.deepEqual(
     fins.filter((fin) => fin.detached).map((fin) => [fin.id, fin.index]),

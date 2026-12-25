@@ -135,6 +135,10 @@ test('a lone fin stays stable in roll as the body swings through broadside flow'
     if (!i) assert.equal(frame.events.filter((event) => event.endsWith(' detached')).length, 2)
     const old = previous.rotation!.rate
     const rate = frame.rotation!.rate
+    // Mirrored losses leave a symmetry plane. Roundoff must not start
+    // a new spin, and a stopped simulation must not count as stable.
+    assert.equal(frame.time, (i + 1) / 100)
+    assert.ok(Math.abs(rate.roll) < 1e-9)
     // Numerical overshoot previously reversed the saturated rates every
     // other sample while turning, long after the command had ended.
     assert.ok(rate.roll * old.roll > -0.95 * (10 * Math.PI) ** 2)

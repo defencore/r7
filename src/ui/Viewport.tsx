@@ -1,4 +1,5 @@
-import { sampleTime } from '../physics/clock'
+import { sampleWind } from '../physics/wind'
+import { sampleTime, ended, rotationLimit } from '../physics/clock'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import {
   ArrowUp,
@@ -222,7 +223,7 @@ export function Viewport({ aim, site, rec, reset, view, change, expanded, expand
   const phase = rec.reviewing
     ? 'Replay'
     : rec.complete
-      ? frame.landed
+      ? ended(frame)
         ? frame.phase
         : 'Time limit'
       : rec.started && !rec.playing
@@ -372,12 +373,20 @@ export function Viewport({ aim, site, rec, reset, view, change, expanded, expand
         aria-disabled={rec.started}
       >
         <Wind />
-        {c.windSpeed.toFixed(1)} m/s {compass(c.windAzimuth)}
+        {sampleWind(c, frame, rec.run.physicsVersion).toFixed(1)} m/s {compass(c.windAzimuth)}
         <ArrowUp style={{ transform: 'rotate(' + c.windAzimuth + 'deg)' }} />
       </button>
       {rec.complete && !rec.reviewing && (
         <div className="touchdown glass">
-          <b>{rec.frame.onPad ? 'Flight ended' : rec.frame.landed ? 'Touchdown' : 'Time limit'}</b>
+          <b>
+            {frame.phase === rotationLimit
+              ? 'Rotation unresolved'
+              : rec.frame.onPad
+                ? 'Flight ended'
+                : rec.frame.landed
+                  ? 'Touchdown'
+                  : 'Time limit'}
+          </b>
           <span>{clock(sampleTime(frame))}</span>
           <span>Range {Math.hypot(frame.position.x, frame.position.z).toFixed(1)} m</span>
           {!!popped.length && (

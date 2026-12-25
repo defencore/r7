@@ -136,14 +136,20 @@ test('turns, vertical reversals and recovery render exactly the recorded roll', 
     for (const frame of rec.run.frames.slice(1)) {
       const next = rocketPose(frame, config.azimuth)
       const swing = next.y.angleTo(last.y)
-      assert.ok(swing <= Math.PI / 100 + 1e-7)
+      // The path of the body bounds the displacement of its nose. Fast
+      // turns can legitimately exceed the old animation cap.
+      assert.ok(swing <= (frame.rotation?.sweptAngle ?? 0) + 1e-7)
       // Asymmetric wake coverage can cause real bank even without Q/E.
       // Check the signed twist after parallel transport of the right axis.
       const expected = last.x
         .clone()
         .applyQuaternion(new T.Quaternion().setFromUnitVectors(last.y, next.y))
         .applyAxisAngle(next.y, T.MathUtils.degToRad(frame.bank - bank))
-      assert.ok(next.x.distanceTo(expected) < 1e-7)
+      if ((frame.rotation?.substeps ?? 0) <= 1) assert.ok(next.x.distanceTo(expected) < 1e-7)
+      // With several substeps the transported axis follows the whole path,
+      // which may differ from transport over a single shortest arc.
+      const recorded = vec(frame.referenceRight).applyAxisAngle(next.y, T.MathUtils.degToRad(frame.bank))
+      assert.ok(next.x.distanceTo(recorded) < 1e-7)
       if (config.control === 'off') assert.ok(Math.abs(frame.bank) < 1e-7)
       bank = frame.bank
       last = next

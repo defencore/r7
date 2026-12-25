@@ -253,7 +253,7 @@ test('a crosswind creates a restoring moment and a parachute acts through its te
   assert.ok(suspended.direction.y > 0 && suspended.direction.y < 1)
 })
 
-function highSpeedPulse(pitch: number, version?: 8) {
+function highSpeedPulse(pitch: number, version?: 8 | 18) {
   const cfg = { ...release, airSpeed: 500, airAltitude: 4000 }
   const rec = new Recorder(cfg)
   if (version) rec.run = createRecording(cfg, [], version)
@@ -293,11 +293,15 @@ test('loss of pitch stability can turn the body over without frame-to-frame rate
     near(norm(f.direction), 1)
     near(dot(f.direction, f.referenceRight), 0)
     const rate = f.rotation!.rate.pitch
-    assert.ok(Math.abs(rate) <= Math.PI + 1e-12)
+    assert.ok(Number.isFinite(rate))
     assert.ok(previous * rate > -0.9 * Math.PI ** 2)
     previous = rate
   }
+  assert.ok(frames.some((f) => Math.abs(f.rotation!.rate.pitch) > Math.PI))
   assert.ok(frames.some((f) => f.time > 0.2 && dot(f.direction, f.velocity) < 0))
+  const legacy = highSpeedPulse(1, 18).run.frames
+  assert.ok(legacy.some((f) => Math.abs(f.rotation!.rate.pitch) === Math.PI))
+  assert.ok(legacy.every((f) => Math.abs(f.rotation!.rate.pitch) <= Math.PI + 1e-12))
 })
 
 test('damping on an oblique fin pair leaves motion along the free axis unchanged', () => {

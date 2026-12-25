@@ -14,3 +14,8 @@ export function timeAtTick(frames: readonly Frame[], tick: number) {
   const sample = frames[Math.round(tick * HZ)]
   return sample ? sampleTime(sample) : tick
 }
+
+export const rotationLimit = 'Rotation unresolved'
+export function ended(frame: Pick<Frame, 'phase' | 'landed'>) {
+  return frame.landed || frame.phase === rotationLimit
+}

@@ -1,3 +1,4 @@
+import { ended } from '../physics/clock.ts'
 import { recordEvents, type FlightEvent } from './events.ts'
 import { mixControls } from '../physics/routing.ts'
 import { CURRENT_PHYSICS, DT, initialFrame, step, type PhysicsVersion } from '../physics/index.ts'
@@ -7,6 +8,7 @@ import { angleSteps, nudgeAngle } from '../physics/angles.ts'
 import type { AngleTarget, Config, FinAxes, Frame, Input } from '../types.ts'
 import { maxBalloonSpeed, type Target } from './models.ts'
 import { touchesBalloon, type Contact } from './contacts.ts'
+import { positionFins } from '../vehicle/finPositions.ts'
 
 export const emptyInput = (): Input => ({
   pitch: 0,
@@ -68,7 +70,7 @@ export function appendFrame(run: Recording, input: Input) {
       frame.events.push(`Balloon ${i + 1} popped`)
     }
   }
-  if (frame.time >= 600 && !frame.landed) frame.events.push('10-minute simulation limit')
+  if (frame.time >= 600 && !ended(frame)) frame.events.push('10-minute simulation limit')
   run.frames.push(frame)
   recordEvents(run.events, previous, frame, run.physicsVersion)
   return frame
@@ -191,7 +193,7 @@ export class Recorder {
     return this.run.id !== 0
   }
   get complete() {
-    return this.latest.landed || this.latest.time >= 600
+    return ended(this.latest) || this.latest.time >= 600
   }
   private archive() {
     this.guidePreview = undefined
@@ -201,17 +203,19 @@ export class Recorder {
     }
     this.pause()
   }
-  // Aiming and moving a hinge leave the held keys and actuator travel intact.
+  // Aiming, shifting a row and moving a hinge preserve keys and actuator travel.
   // Keep the setup's identity, replacing only the configuration and initial pose.
   configure(patch: Partial<Config>) {
     const config = { ...this.run.config, ...patch }
+    const moving = 'finShiftMm' in patch
+    if (moving) Object.assign(config, positionFins(config.rocket, patch.finShiftMm))
     if (
       this.started ||
-      Object.keys(patch).some((k) => !['azimuth', 'elevation', 'hingePercent'].includes(k))
+      Object.keys(patch).some((k) => !['azimuth', 'elevation', 'hingePercent', 'finShiftMm'].includes(k))
     )
       return this.reset(config)
     this.run.config = config
-    if (patch.azimuth === undefined && patch.elevation === undefined) {
+    if (!moving && patch.azimuth === undefined && patch.elevation === undefined) {
       this.run.frames = [{ ...this.frame }]
       return
     }
@@ -220,7 +224,10 @@ export class Recorder {
     Object.assign(frame, { pitch, yaw, roll, power })
     if (servo) frame.servo = servo
     this.run.frames = [frame]
-    if (this.input.aim) this.holdCurrent()
+    if (this.input.aim) {
+      if (patch.azimuth !== undefined || patch.elevation !== undefined) this.holdCurrent()
+      else frame.aim = this.input.aim
+    }
   }
   reset(config = this.run.config, targets = this.run.targets) {
     // Setup changes shallow-copy the current config. Keep an explicitly

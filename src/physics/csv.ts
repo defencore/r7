@@ -1,3 +1,4 @@
+import { sampleWind } from './wind.ts'
 import { sampleTime } from './clock.ts'
 import { eventsBySample } from '../flight/events.ts'
 import type { Config, FinAxes, Frame, Vec } from '../types.ts'
@@ -11,6 +12,8 @@ import { motorProfile } from './motor.ts'
 import { finLoads, loads } from './loads.ts'
 import { hingePercent } from './outline.ts'
 import { servoTorque } from './servo.ts'
+import { finSetLabels } from './finLabels.ts'
+import { finShift } from '../vehicle/finPositions.ts'
 
 // User-supplied model and motor names are spreadsheet data, never formulas.
 // Keep negative numeric measurements numeric and escape all text separately.
@@ -35,6 +38,15 @@ function bodyComponents(v?: FinAxes) {
   return axes.map((axis) => precise(v?.[axis]))
 }
 
+// The reference covers the intact airframe, before any per-step drag adjustments.
+export function referenceDrag(config: Config, dragArea = airframe(config).dragArea) {
+  const { cd, diameter } = config.rocket
+  return {
+    cd: cd ?? dragArea / (Math.PI * (diameter / 2) ** 2),
+    source: cd === undefined ? 'geometry_estimate' : 'model_override',
+  }
+}
+
 export function flightCsv(
   config: Config,
   frames: Frame[],
@@ -44,6 +56,11 @@ export function flightCsv(
   // Units are SI. As in OpenRocket imports, part names need not be unique.
   const parts = [...config.rocket.parts.map((p) => p.name), config.motor.name + ' motor']
   const geometry = airframe(config)
+  const reference = referenceDrag(config, geometry.dragArea)
+  const referenceCd = precise(reference.cd)
+  const referenceSource = field(reference.source)
+  const setLabels = finSetLabels(config.rocket.fins)
+  const shifts = config.rocket.fins.map((fin) => finShift(config, fin))
   const hinges = geometry.hinges.map((h) => h.label + ' ' + h.index)
   const fixed = geometry.blades.filter((blade) => !blade.fin.freeform)
   const simulateLoss = version >= 7 && hinges.length ? +finLossEnabled(config, version) : ''
@@ -171,6 +188,15 @@ export function flightCsv(
       label + ' ' + index + ' wake pressure ratio',
       label + ' ' + index + ' wake angle [deg]',
     ]),
+    ...config.rocket.fins.map((fin) => setLabels.get(fin.id) + ' shift [mm]'),
+    'local_wind_speed_m_s',
+    'wind_at_1km_m_s',
+    'wind_gust_m_s',
+    'rotation_substeps',
+    'interval_drag_factor',
+    'interval_airframe_cd',
+    'reference_cd',
+    'reference_cd_source',
   ]
   const chunks = ['\ufeff' + header.map(field).join(',') + '\r\n']
   const rocket = field(config.rocket.name),
@@ -338,6 +364,17 @@ export function flightCsv(
       const wake = f.wake?.[key]
       row.push(precise(wake?.pressureRatio ?? 1), precise(wake?.angle ?? 0))
     }
+    row.push(
+      ...shifts,
+      precise(sampleWind(config, f, version)),
+      version >= 19 ? precise(config.windSpeedAt1km ?? config.windSpeed) : '',
+      version >= 19 ? precise(config.windGust ?? 0) : '',
+      version >= 19 ? (f.rotation?.substeps ?? 0) : '',
+      precise(f.loadDragFactor),
+      precise(f.loadCd),
+      referenceCd,
+      referenceSource,
+    )
     chunk += row.join(',') + '\r\n'
     if (chunk.length >= 262144) {
       chunks.push(chunk)

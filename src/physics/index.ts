@@ -12,7 +12,8 @@ import {
 import { finLossEnabled, remainingBody, surfaceFlow } from './airflow.ts'
 import { loadFactors, maxFinLoad } from './loads.ts'
 import { checkWaypoint, steer, surfaceResponse } from './controls.ts'
-import { DT, HZ } from './clock.ts'
+import { DT, HZ, ended, rotationLimit } from './clock.ts'
+import { windVector } from './wind.ts'
 import { WakeStep } from './wake.ts'
 import { HingeStep } from './hinges.ts'
 import { crossflow } from './crossflow.ts'
@@ -48,15 +49,15 @@ export function initialFrame(config: Config, physicsVersion: PhysicsVersion = CU
         ? atRest(massProperties(config, mass))
         : undefined
   const velocity = scale(direction, speed)
+  const position = { x: 0, y: altitude, z: 0 }
   const airspeed =
     config.launcher === 'tube' && config.railLength > 0
       ? 0
-      : norm(sub(velocity, scale(bearing(config.windAzimuth), config.windSpeed)))
+      : norm(sub(velocity, windVector(config, position, 0, physicsVersion)))
   // No forces have been sampled at t=0. A launcher supports the vehicle,
   // while an air release starts with a gravity-only reference. The first
   // interval supplies the actual mean acceleration, including drag.
   const acceleration = air ? { ...gravity } : zero()
-  const position = { x: 0, y: altitude, z: 0 }
   const referenceRight = bearing(config.azimuth + 90)
   return {
     time: 0,
@@ -115,13 +116,24 @@ export function step(
   input: Input,
   physicsVersion: PhysicsVersion = CURRENT_PHYSICS,
 ): Frame {
-  if (prev.landed) return { ...prev, events: [] }
+  if (ended(prev)) return { ...prev, events: [] }
   const tick = (Math.round(prev.time * HZ) + 1) / HZ
   const base = airframe(config)
   const at = (dt: number) => advance(config, prev, input, physicsVersion, tick, dt, base)
   const full = at(DT)
   if (physicsVersion < 13 || !config.ground) return full
-  return firstContact(prev, full, at, physicsVersion, base.reach)
+  const result = firstContact(prev, full, at, physicsVersion, base.reach)
+  if (
+    physicsVersion >= 19 &&
+    result.contactTime !== undefined &&
+    (config.windSpeedAt1km !== undefined || config.windGust)
+  ) {
+    // Contact can move the tail to the surface inside a partial tick.
+    const wind = windVector(config, result.position, result.contactTime, physicsVersion)
+    result.airspeed = norm(sub(result.velocity, wind))
+    result.air = airSample(config.siteAltitude + result.position.y, result.airspeed)
+  }
+  return result
 }
 
 function advance(
@@ -159,7 +171,7 @@ function advance(
     if (air) events.push('Air release')
   }
 
-  const wind = scale(bearing(config.windAzimuth), config.windSpeed)
+  const wind = windVector(config, prev.position, prev.time, physicsVersion)
   const passive = physicsVersion >= 13
   const rigid = physicsVersion >= 14
   const directional = physicsVersion >= 9
@@ -195,6 +207,7 @@ function advance(
     liftFactor,
     passive,
     !!hinges,
+    physicsVersion >= 19,
   )
   const wakes =
     physicsVersion >= 18 && base.stations.length > 1 && !onPad && !prev.onGuide
@@ -247,6 +260,7 @@ function advance(
           passive,
           rigid,
           hinges,
+          physicsVersion >= 19,
         )
       : requested
   const slope = rho * norm(relativeStart) * liftFactor
@@ -295,8 +309,20 @@ function advance(
         passive ? flowVelocity : relativeStart,
         physicsVersion,
       )
-    : { direction, bank: prev.bank + command.rollDelta }
-  const referenceRight = transportRight(prev.referenceRight, prev.direction, motion.direction)
+    : {
+        direction,
+        bank: prev.bank + command.rollDelta,
+        referenceRight: transportRight(prev.referenceRight, prev.direction, direction),
+      }
+  if (!motion) {
+    return {
+      ...prev,
+      time: tick,
+      phase: rotationLimit,
+      events: ['Rotation unresolved · simulation stopped'],
+    }
+  }
+  const { referenceRight } = motion
   if (rigid && properties && !prev.onGuide && !onPad) {
     position = tailAfterRotation(
       config.rocket.length,
@@ -306,6 +332,10 @@ function advance(
       properties,
     )
   }
+  const sampleBreeze =
+    physicsVersion >= 19 && (config.windSpeedAt1km !== undefined || config.windGust)
+      ? windVector(config, position, time, physicsVersion)
+      : wind
   const frame: Frame = {
     ...prev,
     time: tick,
@@ -313,9 +343,8 @@ function advance(
     velocity,
     position,
     ...motion,
-    referenceRight,
     speed: norm(velocity),
-    airspeed: onGuide && config.launcher === 'tube' ? norm(velocity) : norm(sub(velocity, wind)),
+    airspeed: onGuide && config.launcher === 'tube' ? norm(velocity) : norm(sub(velocity, sampleBreeze)),
     thrust,
     impulse,
     mass: nextMass,
@@ -340,6 +369,7 @@ function advance(
     apogee: Math.max(prev.apogee, position.y),
   }
   if (startAir) {
+    if (physicsVersion >= 19) frame.loadCd = dragArea / (Math.PI * (config.rocket.diameter / 2) ** 2)
     frame.loadDragFactor = startAir.dragFactor
     frame.air = airSample(config.siteAltitude + position.y, frame.airspeed)
   }

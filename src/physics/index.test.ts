@@ -243,15 +243,15 @@ test('proportional keyboard commands and mixed fins stay inside the hinge limit'
   }
 })
 
-test('opposite roll commands are symmetric and half power halves the turn below the rate limit', () => {
+test('opposite roll commands remain symmetric above the legacy cap and half power halves a small turn', () => {
   const cfg: Config = { ...example, control: 'manual', windSpeed: 0, elevation: 90 }
   const turn = (roll: number) => run(cfg, 1, { ...idle, roll }).frame
   const full = turn(1)
   assert.ok(full.bank > 0)
   assert.ok(Math.abs(turn(-1).bank + full.bank) < 1e-10)
-  assert.equal(full.rotation!.rate.roll, 10 * Math.PI)
+  assert.ok(full.rotation!.rate.roll > 10 * Math.PI)
   // The wake between rows depends on deflection. Check linear response
-  // below the rate limit on the single-row example.
+  // at low rates on the single-row example.
   const single = { ...cfg, rocket: rockets[1], motor: motors[1], finIds: [rockets[1].fins[0].id] }
   const early = run(single, 0.2, { ...idle, roll: 1 }).frame
   assert.ok(early.rotation!.rate.roll > 0 && early.rotation!.rate.roll < 10 * Math.PI)

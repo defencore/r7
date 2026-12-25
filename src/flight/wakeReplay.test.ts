@@ -60,7 +60,12 @@ test('v18 reconstructs wake readings and hinge loads from recorded inputs', () =
   assert.equal(Object.keys(first.wake!).length, tail.count)
   assert.ok(fins.slice(tail.count).every((fin) => fin.stalled))
   assert.ok(fins[0].hingeMoment)
+  assert.ok(Math.abs(restored.frame.bank - 8.37960485418187) < 1e-9)
+  assert.ok(Math.abs(restored.frame.speed - 46.863773698548094) < 1e-9)
   assert.ok(
     Math.abs(fins[0].normal) < Math.abs(finLoads(config, replay(17).restored.run.frames[1])[0].normal),
   )
+  restored.reset()
+  assert.equal(restored.run.physicsVersion, CURRENT_PHYSICS)
+  assert.equal(restored.saved[0].physicsVersion, 18)
 })

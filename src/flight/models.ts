@@ -68,6 +68,9 @@ export function selectRocket(current: Config, rocket: Rocket, catalog: Catalog):
   if (rocket.id !== current.rocket.id) {
     delete config.hingePercent
     delete config.finRouting
+    delete config.finShiftMm
+  } else if (current.finShiftMm) {
+    config.rocket = current.rocket
   }
   return config
 }

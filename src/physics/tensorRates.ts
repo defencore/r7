@@ -86,10 +86,12 @@ export function integrateTensorRates(
       const correction = solve(a, b, c, g, sub(residual, scale(cross(g, mid), 2)))
       next = add(end, correction)
     }
-    const limit = Math.PI / Math.max(Math.PI, Math.hypot(next.x, next.y))
-    next.x *= limit
-    next.y *= limit
-    next.z = Math.max(-10 * Math.PI, Math.min(10 * Math.PI, next.z))
+    if (physicsVersion < 19) {
+      const limit = Math.PI / Math.max(Math.PI, Math.hypot(next.x, next.y))
+      next.x *= limit
+      next.y *= limit
+      next.z = Math.max(-10 * Math.PI, Math.min(10 * Math.PI, next.z))
+    }
     const delta = sub(next, end)
     end = next
     if (dot(delta, delta) < 1e-26) break

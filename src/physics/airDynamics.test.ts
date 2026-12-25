@@ -170,3 +170,18 @@ test('v9 recordings retain the exponential atmosphere and on-axis inertia until 
   restored.reset()
   assert.ok(restored.frame.air && restored.frame.rotation?.products)
 })
+
+test('the interval Cd uses the actual remaining drag area, excluding recovery drag', () => {
+  const cfg = { ...airRelease(370), recovery: 'single' as const, elevation: 90 }
+  const base = airframe(cfg)
+  const [blade] = base.hinges
+  const prev = { ...initialFrame(cfg), time: 0.05, main: true, deployedAt: 0 }
+  prev.finFlow = { [blade.key]: { detached: true, detachedAt: 0, stalled: false, efficiency: 0 } }
+  prev.mass = remainingBody(cfg.rocket, prev.finFlow).dryMass + cfg.motor.mass
+  const next = step(cfg, prev, idle)
+  const area = base.dragArea - base.partDragAreas.get(blade.fin.id)! / blade.fin.count
+  const reference = Math.PI * (cfg.rocket.diameter / 2) ** 2
+  assert.ok(next.canopyDragArea > 0)
+  near(next.loadCd!, (area * prev.air!.dragFactor) / reference)
+  assert.equal(step(cfg, prev, idle, 18).loadCd, undefined)
+})

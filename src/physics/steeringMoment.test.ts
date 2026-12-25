@@ -25,7 +25,7 @@ function near(actual: number, expected: number) {
   assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} should be ${expected}`)
 }
 
-function response(cfg: Config, prev: Frame, air: Vec, mass = prev.mass, rigid = true) {
+function response(cfg: Config, prev: Frame, air: Vec, mass = prev.mass, rigid = true, midpoint = false) {
   const geometry = airframe(cfg)
   const input = { ...emptyInput(), yaw: 0.5, pitch: -0.25 }
   const request = steer(cfg, prev, input, air, 1.2, geometry, mass, DT, false, true)
@@ -43,6 +43,8 @@ function response(cfg: Config, prev: Frame, air: Vec, mass = prev.mass, rigid = 
     activeFlaps(geometry, 13),
     true,
     rigid,
+    undefined,
+    midpoint,
   )
 }
 
@@ -85,7 +87,7 @@ test('equal fore and aft forces cancel in translation and still produce a moment
   near(actual.couple!.roll, 0)
 })
 
-test('a single blade at the turn cap uses its full force arm in a banked crosswind', () => {
+test('a single blade uses the same force arm for midpoint and legacy capped turns', () => {
   const cfg = sample()
   const blade = { ...cfg.rocket.fins[0], count: 1, rotation: 0.37 }
   cfg.rocket = { ...cfg.rocket, fins: [blade] }
@@ -94,22 +96,29 @@ test('a single blade at the turn cap uses its full force arm in a banked crosswi
   const { pitchAxis, yawAxis } = bodyAxes(start.direction, cfg.azimuth, start.bank, start.referenceRight)
   const air = add(start.velocity, scale(yawAxis, 8))
   const mass = 0.0001
-  const actual = response(cfg, start, air, mass)
-  const { center, offset } = start.rotation!
-  const [h] = airframe(cfg).hinges
-  const arm = add(
-    scale(start.direction, center - h.offset),
-    add(
-      scale(pitchAxis, h.radius * h.cos - offset!.down),
-      scale(yawAxis, -h.radius * h.sin - offset!.right),
-    ),
-  )
-  const moment = cross(arm, actual.force)
-  near(actual.couple!.pitch, -dot(moment, yawAxis))
-  near(actual.couple!.yaw, dot(moment, pitchAxis))
-  near(actual.couple!.roll, dot(moment, start.direction))
-  near(norm(sub(actual.steeringBySet!.get(blade.id)!, actual.force)), 0)
-  near(norm(sub(sub(actual.velocity, air), scale(actual.force, DT / mass))), 0)
-  near(norm(actual.velocity), norm(air))
-  near(dot(actual.velocity, air) / norm(air) ** 2, Math.cos((Math.PI * DT) / 2))
+  for (const midpoint of [false, true]) {
+    const actual = response(cfg, start, air, mass, true, midpoint)
+    const { center, offset } = start.rotation!
+    const [h] = airframe(cfg).hinges
+    const arm = add(
+      scale(start.direction, center - h.offset),
+      add(
+        scale(pitchAxis, h.radius * h.cos - offset!.down),
+        scale(yawAxis, -h.radius * h.sin - offset!.right),
+      ),
+    )
+    const moment = cross(arm, actual.force)
+    near(actual.couple!.pitch, -dot(moment, yawAxis))
+    near(actual.couple!.yaw, dot(moment, pitchAxis))
+    near(actual.couple!.roll, dot(moment, start.direction))
+    near(norm(sub(actual.steeringBySet!.get(blade.id)!, actual.force)), 0)
+    near(norm(sub(sub(actual.velocity, air), scale(actual.force, DT / mass))), 0)
+    near(norm(actual.velocity), norm(air))
+    const cosine = dot(actual.velocity, air) / norm(air) ** 2
+    const legacy = Math.cos((Math.PI * DT) / 2)
+    if (midpoint) {
+      assert.ok(cosine < legacy)
+      near(dot(actual.force, add(actual.velocity, air)), 0)
+    } else near(cosine, legacy)
+  }
 })

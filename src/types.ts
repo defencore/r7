@@ -74,7 +74,9 @@ export interface RotationState {
   offset?: { right: number; down: number } // m in the banked body frame
   inertia: FinAxes // diagonal entries about the center of mass, kg·m²
   products?: { pitchYaw: number; pitchRoll: number; yawRoll: number } // signed off-diagonal entries
-  torque: FinAxes // N·m, including damping and constraints
+  torque: FinAxes // mean N·m including damping, also limit reactions through v18
+  substeps?: number // v19, internal attitude updates during this recorder interval
+  sweptAngle?: number // rad, accumulated rotation along the resolved path
   rate: FinAxes // rad/s at the end of the step
   acceleration: FinAxes // rad/s², mean change in body rates
 }
@@ -106,6 +108,8 @@ export interface Config {
   siteLongitude: number // decimal degrees, east positive
   windSpeed: number
   windAzimuth: number // direction of travel
+  windSpeedAt1km?: number // m/s, defaults to windSpeed
+  windGust?: number // m/s, optional peak variation
   recovery: 'off' | 'single' | 'dual'
   main: Chute
   drogue: Chute
@@ -117,6 +121,7 @@ export interface Config {
   finIds: string[]
   finRouting?: Record<string, FinRouting>
   hingePercent?: Record<string, number>
+  finShiftMm?: Record<string, number> // signed travel from the design, positive toward the tail
   waypoints: Vec[]
 }
 export interface Input {
@@ -175,6 +180,7 @@ export interface Frame {
   // deployment change. The display and CSV use this same force sample.
   loadDirection: Vec
   loadMass: number
+  loadCd?: number // v19 actual airframe Cd for this interval, excluding canopies
   loadDragFactor?: number // airframe multiplier in the preceding interval
   canopyDragArea: number
   canopyLoad?: number // N over the last interval, including the sample of rupture

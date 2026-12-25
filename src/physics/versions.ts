@@ -1,4 +1,4 @@
-export const CURRENT_PHYSICS = 18
+export const CURRENT_PHYSICS = 19
 export const physicsVersions = [
   2,
   3,
@@ -16,6 +16,7 @@ export const physicsVersions = [
   15,
   16,
   17,
+  18,
   CURRENT_PHYSICS,
 ] as const
 export type PhysicsVersion = (typeof physicsVersions)[number]

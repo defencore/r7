@@ -36,7 +36,7 @@ test('tensor integration reduces to the axial solver with equal transverse momen
   const damping = { transverse: 20, yaw: 50, cross: -3, roll: 4 }
   for (const scale of [1, 10000]) {
     const applied = { pitch: -0.4 * scale, yaw: 0.6 * scale, roll: -scale }
-    for (const version of [13, 14, 15, 16, 17, 18]) {
+    for (const version of [13, 14, 15, 16, 17, 18, 19]) {
       const expected = integrateRates(symmetric, start, applied, damping, dt, version)
       const actual = integrateTensorRates(symmetric, start, applied, damping, dt, version)
       for (const key of ['rate', 'acceleration', 'torque'] as const) {
