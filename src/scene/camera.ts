@@ -22,6 +22,9 @@ export interface View {
   showLeadPoints: boolean
   showGuide: boolean
   showWind: boolean
+  showCG: boolean
+  showCP: boolean
+  showHinges: boolean
 }
 
 export const defaultView: View = {
@@ -41,6 +44,9 @@ export const defaultView: View = {
   showTargetPaths: false,
   showLeadPoints: false,
   showWind: false,
+  showCG: true,
+  showCP: true,
+  showHinges: true,
 }
 // Restore known settings only. A saved free-look offset must never rotate a
 // newly mounted camera, including sessions from before the camera lock.

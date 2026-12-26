@@ -44,6 +44,11 @@ export function Help({ close }: { close: () => void }) {
           show the map. The browser remembers your choices.
         </p>
         <p>
+          The blue ring marks the center of gravity (CG). The red ring marks the estimated center of
+          pressure (CP). Red lines show the hinge axes of selected fins before launch. Under Settings →
+          Rocket markers, you can hide each type of marker separately.
+        </p>
+        <p>
           Drag to orbit in Follow, Close-up or Trajectory, including during replay. Follow keeps the
           rocket in view. Zoom in with Close-up to inspect the launcher dials before liftoff. In flight,
           Close-up shows the vehicle at its original scale. Trajectory frames the flight path. Scroll or
@@ -286,6 +291,12 @@ export function Help({ close }: { close: () => void }) {
   )
 }
 
+const rocketMarkers = [
+  ['showCG', 'Center of gravity (CG)'],
+  ['showCP', 'Center of pressure (CP)'],
+  ['showHinges', 'Fin hinge axes'],
+] as const
+
 export function Settings({
   close,
   dark,
@@ -321,6 +332,25 @@ export function Settings({
         value={view.showWind}
         change={(showWind) => change({ showWind })}
       />
+      <section className="rocketMarkers" aria-labelledby="rocketMarkersTitle">
+        <h3 id="rocketMarkersTitle">Rocket markers</h3>
+        {rocketMarkers.map(([key, label]) => (
+          <label className="switchRow" key={key}>
+            <span className={key}>
+              {label}
+              {key === 'showCP' && <small id="cpEstimate">Estimated</small>}
+            </span>
+            <input
+              role="switch"
+              type="checkbox"
+              aria-label={label}
+              aria-describedby={key === 'showCP' ? 'cpEstimate' : undefined}
+              checked={view[key]}
+              onChange={(e) => change({ [key]: e.target.checked })}
+            />
+          </label>
+        ))}
+      </section>
       <div className="row settingReset">
         <span>Restore the original setup and view</span>
         <button className="outlined" onClick={reset}>

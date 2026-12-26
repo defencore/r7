@@ -2,12 +2,13 @@ import { ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react'
 import { finSetLabels } from '../physics/finLabels'
 import { noseLength, noseProfile } from '../physics/outline'
 import { finLimits, finShift } from '../vehicle/finPositions'
-import type { Config, Rocket } from '../types'
+import { centerColors, centerMarks, type CenterMark, type CenterView } from '../scene/centers'
+import type { Config, Frame, Rocket } from '../types'
 import { Slider } from './Fields'
 import './finPositions.css'
 
 // Side view stays visible on phones where the drawer covers the launch pad.
-function FinProfile({ rocket }: { rocket: Rocket }) {
+function FinProfile({ rocket, marks }: { rocket: Rocket; marks: CenterMark[] }) {
   const { length, diameter, fins } = rocket
   const shoulder = noseLength(rocket)
   const radius = diameter / 2
@@ -23,8 +24,8 @@ function FinProfile({ rocket }: { rocket: Rocket }) {
     }
   }
   return (
-    <div className="finProfile" aria-hidden="true">
-      <svg viewBox={[start, -height, end - start, 2 * height].join(' ')}>
+    <div className="finProfile">
+      <svg aria-hidden="true" viewBox={[start, -height, end - start, 2 * height].join(' ')}>
         {[1, -1].map((sign) => (
           <g key={sign} transform={'scale(1 ' + sign + ')'}>
             {fins.map((f) => (
@@ -40,27 +41,54 @@ function FinProfile({ rocket }: { rocket: Rocket }) {
             )}
           </g>
         ))}
+        {marks.map(({ label, fromNose }) => (
+          <line
+            key={label}
+            x1={fromNose}
+            x2={fromNose}
+            y1={label === 'CG' ? -height : -radius}
+            y2={label === 'CG' ? radius : height}
+            vectorEffect="non-scaling-stroke"
+            stroke={centerColors[label]}
+            strokeWidth={3}
+          />
+        ))}
       </svg>
       <div className="row">
         <span>← Nose (−)</span>
         <span>Tail (+) →</span>
       </div>
+      {marks.length > 0 && (
+        <div className="centerReadings" role="group" aria-label="Centers from nose">
+          {marks.map(({ label, fromNose }) => (
+            <span key={label}>
+              <i style={{ borderColor: centerColors[label] }} />
+              <b>{label}</b> {label === 'CP' && '≈ '}
+              {Math.round(fromNose * 1000)} mm
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
 
 export function FinPositions({
   config,
+  frame,
+  view,
   change,
 }: {
   config: Config
+  frame: Frame
+  view: CenterView
   change: (patch: Partial<Config>) => void
 }) {
   const { rocket, finShiftMm } = config
   const labels = finSetLabels(rocket.fins)
   return (
     <>
-      <FinProfile rocket={rocket} />
+      <FinProfile rocket={rocket} marks={centerMarks(config, frame, view)} />
       {rocket.fins.map((fin) => {
         const label = labels.get(fin.id) ?? fin.name
         const { min, max } = finLimits(rocket, fin)

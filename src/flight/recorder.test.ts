@@ -2,10 +2,29 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CURRENT_PHYSICS } from '../physics/index.ts'
 import { defaultServo } from '../physics/servo.ts'
-import { defaultView } from '../scene/camera.ts'
+import { defaultView, restoreView } from '../scene/camera.ts'
 import { resume, sessionData } from './cache.ts'
 import { defaults } from './models.ts'
 import { createRecording, Recorder } from './recorder.ts'
+
+test('rocket markers default on for older sessions and save independently of flight aids', () => {
+  const cfg = defaults()
+  const library = { rockets: [cfg.rocket], motors: [cfg.motor] }
+  const rec = new Recorder(cfg)
+  const markers = ['showCG', 'showCP', 'showHinges'] as const
+  const view = { ...defaultView, showGuide: true, zoom: 2 }
+  const legacy = JSON.parse(JSON.stringify(sessionData(rec, view)))
+  for (const key of markers) {
+    assert.equal(defaultView[key], true)
+    delete legacy.view[key]
+  }
+  assert.deepEqual(restoreView(resume(legacy, library)!.view), view)
+  for (const key of markers) {
+    const chosen = { ...view, [key]: false }
+    const saved = JSON.parse(JSON.stringify(sessionData(rec, chosen)))
+    assert.deepEqual(restoreView(resume(saved, library)!.view), chosen)
+  }
+})
 
 test('only the old automatic aid preset is switched off once, keeping the flight and camera', () => {
   const cfg = defaults()

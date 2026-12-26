@@ -1186,6 +1186,41 @@ h2 svg {
   border: 0;
   padding-bottom: 0;
 }
+.rocketMarkers h3 {
+  margin: 18px 0 4px;
+}
+.rocketMarkers .switchRow {
+  padding: 10px 0;
+  gap: 8px;
+}
+.rocketMarkers .switchRow input {
+  flex-shrink: 0;
+}
+.rocketMarkers .switchRow span::before {
+  content: '';
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin: 0 9px 2px 0;
+  vertical-align: middle;
+  border: 3px solid #1474ff;
+  border-radius: 50%;
+}
+.rocketMarkers .switchRow .showCP::before {
+  border-color: #ff3434;
+}
+.rocketMarkers .switchRow .showHinges::before {
+  height: 3px;
+  border: 0;
+  background: #ff002b;
+  border-radius: 2px;
+  transform: rotate(-35deg);
+}
+.rocketMarkers small {
+  display: inline-block;
+  margin-left: 7px;
+  color: var(--muted);
+}
 .switchRow input {
   appearance: none;
   width: 38px;

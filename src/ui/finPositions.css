@@ -12,6 +12,30 @@
   margin: 0 0 5px;
   fill: var(--label);
 }
+.centerReadings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  border-top: 1px solid var(--line);
+  margin-top: 7px;
+  padding: 7px 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+.centerReadings span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.centerReadings i {
+  width: 10px;
+  height: 10px;
+  border: 2.5px solid;
+  border-radius: 50%;
+}
+.centerReadings b {
+  color: var(--ink);
+}
 .finPosition + .finPosition {
   padding-top: 10px;
   border-top: 1px solid var(--line);

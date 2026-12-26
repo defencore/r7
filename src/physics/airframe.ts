@@ -178,7 +178,8 @@ export function activeFlaps(geometry: ReturnType<typeof airframe>, version: numb
 export function withFlow(
   base: ReturnType<typeof airframe>,
   flow: FinFlowMap | undefined,
-  time: number,
+  // Without an interval time, show only the blades still attached at the cursor.
+  time: number | undefined,
   finReference?: number,
   wake?: FinWakeMap,
 ) {

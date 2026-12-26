@@ -30,6 +30,7 @@ import { activeFlaps, airframe } from '../physics/airframe'
 import { finSetLabels } from '../physics/finLabels'
 import { FinSets } from './FinRouting'
 import { FinPositions } from './FinPositions'
+import type { CenterView } from '../scene/centers'
 import { servoTorque } from '../physics/servo'
 import type { Chute, Config, Motor, Vec } from '../types'
 import type { Recorder, Recording } from '../flight/recorder'
@@ -40,6 +41,7 @@ import './servo.css'
 type Update = (patch: Partial<Config>) => void
 type SetupProps = {
   rec: Recorder
+  view: CenterView
   motors: Motor[]
   targets: Target[]
   change: Update
@@ -571,6 +573,7 @@ function SkyTargets({
 export function Setup({
   site,
   rec,
+  view,
   motors: catalogMotors,
   targets,
   change,
@@ -715,7 +718,7 @@ export function Setup({
           section(
             'Fin positions',
             <MoveHorizontal />,
-            <FinPositions key={c.rocket.id} config={c} change={change} />,
+            <FinPositions key={c.rocket.id} config={c} frame={rec.frame} view={view} change={change} />,
             c.finShiftMm ? Object.keys(c.finShiftMm).length + ' moved' : 'Original',
           )}
         {section(

@@ -320,6 +320,7 @@ export default function App() {
         <Setup
           site={() => open('site')}
           rec={rec}
+          view={view}
           motors={catalog.motors}
           targets={rec.run.targets}
           change={change}

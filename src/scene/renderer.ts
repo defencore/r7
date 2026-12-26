@@ -14,6 +14,8 @@ import { CameraRig, defaultView, mounted, type View } from './camera'
 import { viewHeading } from './viewHeading'
 import { projectLauncher, type LaunchProjection } from './launchProjection'
 import { drawWorldOverlay } from './sky'
+import { centerMarks } from './centers'
+import { createCenterRings, drawCenterLabels } from './centerRings'
 import { createBalloons } from './balloons'
 import { createWorld } from './world'
 import { createWindsock } from './windsock'
@@ -27,6 +29,7 @@ function setup(config: Config) {
   const { rocket } = config
   const group = new T.Group()
   const body = createRocket(rocket)
+  const rings = createCenterRings(body, rocket)
   // The model's +Z is the side with the livery, facing the pilot's right.
   body.rotation.y = Math.PI / 2
   const launch = createLauncher(rocket, config.launcher, config.railLength)
@@ -38,7 +41,7 @@ function setup(config: Config) {
   craft.add(body, flame.group, main, drogue)
   group.add(launch.group, craft, windsock)
   const peak = config.motor.curve.reduce((max, [, force]) => Math.max(max, force), 0.1)
-  return { group, craft, launch, main, drogue, body, flame, peak, windsock }
+  return { group, craft, launch, main, drogue, body, rings, flame, peak, windsock }
 }
 
 export function createScene(
@@ -229,6 +232,9 @@ export function createScene(
       layout.occupied.push({ x: panel.offsetLeft + rx, y: panel.offsetTop + ry, rx, ry })
     }
     drawWorldOverlay(ctx, rig, rec, view, paths, readings, leads, layout)
+    const marks = view.camera === 'Nose' ? [] : centerMarks(config, frame, view)
+    model.rings(marks)
+    if (!mounted(view.camera)) drawCenterLabels(ctx, rig, layout, rocket, frame, marks)
     launch.group.visible =
       config.launcher !== 'air' && rig.span < rocket.length * 95 && !mounted(view.camera)
     if (!rec.started && !orbiting) {
@@ -238,7 +244,7 @@ export function createScene(
     craft.position.copy(frame.position)
     craft.scale.setScalar(rig.scale)
     craft.quaternion.copy(rocketPose(frame, config.azimuth).quaternion)
-    setDeflections(body, config, cmd, frame, !rec.started)
+    setDeflections(body, config, cmd, frame, !rec.started && view.showHinges)
     flame.group.visible = frame.thrust > 0
     if (flame.group.visible) flame.update(sampleTime(frame), frame.thrust / model.peak)
     for (const chute of [main, drogue]) {
